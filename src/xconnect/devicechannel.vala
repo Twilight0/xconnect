@@ -245,13 +245,12 @@ public class DeviceChannel : Object {
      **/
     public async void send (Packet pkt) {
         string to_send = pkt.to_string () + "\n";
-        debug ("send data over TLS: %s", to_send);
+        debug ("send data: %s", to_send);
 
         if (this._dout != null) {
             try {
                 this._dout.put_string (to_send);
                 this._dout.flush ();
-                debug ("flushed packet to socket output stream");
             } catch (Error e) {
                 warning ("failed to send message: %s", e.message);
                 // TODO disconnect?

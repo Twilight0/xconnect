@@ -90,12 +90,6 @@ public class Device : Object {
         }
     }
 
-    public bool is_connected {
-        get {
-            return _channel != null && _channel.is_secure;
-        }
-    }
-
     public ArrayList<string> outgoing_capabilities {
         get;
         private set;
@@ -158,10 +152,6 @@ public class Device : Object {
     // timestamp shared by both peers for the current pairing exchange,
     // used as part of the verification_key computation (protocol >= 8)
     private int64 _pairing_timestamp = 0;
-    // outgoing packet queue: packets that could not be sent yet because
-    // _channel was present but not yet secure; flushed once the secure
-    // connection is established (see secure_incoming_channel)
-    private ArrayList<Packet> _outgoing_queue;
 
     private DeviceChannel _channel = null;
 
@@ -173,7 +163,6 @@ public class Device : Object {
         outgoing_capabilities = new ArrayList<string>();
         _capabilities = new HashSet<string>();
         _handlers = new HashMap<string, PacketHandlerInterface>();
-        _outgoing_queue = new ArrayList<Packet>();
     }
 
     /**
@@ -331,10 +320,9 @@ public class Device : Object {
                                                        core.handlers.interfaces,
                                                        core.handlers.interfaces,
                                                        "desktop",
-                                                        core.config.get_tcp_port ()));
+                                                       core.config.get_tcp_port ()));
 
             this.maybe_pair ();
-            flush_outgoing_queue.begin ();
         } else {
             warning ("failed to enable secure channel");
             close_and_cleanup ();
@@ -526,32 +514,35 @@ public class Device : Object {
     }
 
     public void activate_with_channel (DeviceChannel channel) {
-        GLib.message ("activate_with_channel: setting up new channel for device %s", this.device_name);
+        GLib.message ("activate_with_channel: setting up channel for device %s", this.device_name);
         if (this.host == null && channel.remote_address != null) {
             this.host = channel.remote_address.address;
             this.tcp_port = channel.remote_address.port;
         }
 
-        this.secure_incoming_channel.begin (channel);
-    }
-
-    private async void secure_incoming_channel (DeviceChannel new_channel) {
-        if (this._channel != null && this._channel != new_channel) {
-            GLib.message ("secure_incoming: replacing old channel for %s", this.device_name);
+        if (this._channel != null) {
+            GLib.message ("activate_with_channel: closing old channel first");
             this._channel.disconnected.disconnect (this.on_channel_disconnected);
             this._channel.packet_received.disconnect (this.on_channel_packet_received);
             this._channel.close ();
+            this._channel = null;
         }
 
-        this._channel = new_channel;
+        this._channel = channel;
         this._channel.disconnected.connect (this.on_channel_disconnected);
         this._channel.packet_received.connect (this.on_channel_packet_received);
 
-        var secure = yield new_channel.secure (this.certificate);
+        // We already did greet (sent identity) and received identity,
+        // so we can directly initiate secure incoming connection.
+        GLib.message ("activate_with_channel: starting secure_incoming()...");
+        this.secure_incoming.begin ();
+    }
+
+    private async void secure_incoming () {
+        var secure = yield _channel.secure (this.certificate);
         GLib.message ("secure incoming connection: %s", secure.to_string ());
         if (secure) {
             this.is_active = true;
-            connected ();
             this.update_certificate (_channel.peer_certificate);
 
             // Send our identity packet inside the secure channel
@@ -570,12 +561,9 @@ public class Device : Object {
             }
 
             this.maybe_pair ();
-            flush_outgoing_queue.begin ();
         } else {
             warning ("failed to enable secure channel for incoming connection");
-            this._channel.disconnected.disconnect (this.on_channel_disconnected);
-            this._channel.packet_received.disconnect (this.on_channel_packet_received);
-            new_channel.close ();
+            close_and_cleanup ();
         }
     }
 
@@ -844,16 +832,6 @@ public class Device : Object {
             capability_added (c);
         }
 
-        var core = Core.instance ();
-        foreach (var c in this._capabilities) {
-            var norm_cap = PacketHandlers.to_capability (c);
-            if (!has_capability_handler (norm_cap)) {
-                var h = core.handlers.get_capability_handler (norm_cap);
-                if (h != null)
-                    register_capability_handler (norm_cap, h);
-            }
-        }
-
         foreach (var c in removed) {
             debug ("removed: %s", c);
             capability_removed (c);
@@ -894,30 +872,9 @@ public class Device : Object {
     }
 
     public void send (Packet pkt) {
-        if (this._channel != null && this._channel.is_secure) {
-            GLib.message ("send: sending packet %s directly to %s", pkt.pkt_type, this.device_name);
+        // TODO: queue messages
+        if (this._channel != null) {
             _channel.send.begin (pkt);
-        } else {
-            GLib.message ("send: queuing packet %s for %s (channel=%s, secure=%s)",
-                   pkt.pkt_type, this.device_name,
-                   (this._channel != null).to_string (),
-                   (this._channel != null && this._channel.is_secure).to_string ());
-            _outgoing_queue.add (pkt);
-        }
-    }
-
-    private async void flush_outgoing_queue () {
-        if (_outgoing_queue.size == 0)
-            return;
-        if (this._channel == null || !this._channel.is_secure)
-            return;
-        GLib.message ("flush_outgoing_queue: sending %d queued packets", _outgoing_queue.size);
-        var queue_copy = new Gee.ArrayList<Packet> ();
-        queue_copy.add_all (_outgoing_queue);
-        _outgoing_queue.clear ();
-        foreach (var pkt in queue_copy) {
-            GLib.message ("flush_outgoing_queue: sending %s", pkt.pkt_type);
-            yield _channel.send (pkt);
         }
     }
 }

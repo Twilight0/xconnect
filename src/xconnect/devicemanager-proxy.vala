@@ -86,10 +86,6 @@ public class DeviceManagerDBusProxy : Object {
         assert (this.bus != null);
 
         this.bus.register_object (DBUS_PATH, this);
-        foreach (var dp in this.devices.values) {
-            dp.bus_register (this.bus);
-            register_capabilities_for_device (dp, dp.device);
-        }
     }
 
     /**
@@ -177,10 +173,6 @@ public class DeviceManagerDBusProxy : Object {
         this.manager.refresh ();
     }
 
-    public void clear_all_notifications () throws Error {
-        NotificationHandler.instance ().clear_all_notifications ();
-    }
-
     /**
      * add_custom_device:
      * @address: IP address or hostname of the device
@@ -213,7 +205,7 @@ public class DeviceManagerDBusProxy : Object {
         Core.instance ().config.set_downloads_dir (directory);
     }
     private void add_device (Device dev) {
-        var path = make_device_path (dev);
+        var path = make_device_path ();
         var device_proxy = new DeviceDBusProxy.for_device_with_path (dev,
                                                                      new ObjectPath (path));
 
@@ -221,33 +213,8 @@ public class DeviceManagerDBusProxy : Object {
 
         info ("register device %s under path %s",
               dev.to_string (), path);
-        if (this.bus != null) {
-            device_proxy.bus_register (this.bus);
-            register_capabilities_for_device (device_proxy, dev);
-        }
-
+        device_proxy.bus_register (this.bus);
         device_added (path);
-    }
-
-    private void register_capabilities_for_device (DeviceDBusProxy dp, Device dev) {
-        if (this.bus == null) return;
-        var core = Core.instance ();
-        foreach (var cap in core.handlers.interfaces) {
-            var norm_cap = PacketHandlers.to_capability (cap);
-            var iface = core.handlers.get_capability_handler (cap);
-            if (iface != null && !dp.has_handler (cap) && !dp.has_handler (norm_cap)) {
-                var h = PacketHandlersProxy.new_device_capability_handler (dev, cap, iface);
-                if (h != null) {
-                    try {
-                        dp.bus_register_handler (this.bus, norm_cap, h);
-                        info ("registered capability D-Bus interface %s for device at path %s",
-                              cap, dp.object_path.to_string ());
-                    } catch (Error e) {
-                        debug ("failed to register D-Bus interface for %s: %s", cap, e.message);
-                    }
-                }
-            }
-        }
     }
 
     private DeviceDBusProxy ? find_proxy_for_device (Device dev) {
@@ -271,8 +238,7 @@ public class DeviceManagerDBusProxy : Object {
             return;
         }
 
-        string norm_cap = PacketHandlers.to_capability (capability);
-        if (dp.has_handler (capability) || dp.has_handler (norm_cap)) {
+        if (dp.has_handler (capability)) {
             return;
         }
 
@@ -284,10 +250,10 @@ public class DeviceManagerDBusProxy : Object {
                                                                     iface);
         if (h != null) {
             try {
-                dp.bus_register_handler (this.bus, norm_cap, h);
+                h.bus_register (this.bus, dp.object_path);
             } catch (Error e) {
                 // Handler may already be registered for a related capability
-                debug ("handler already registered at path %s: %s", dp.object_path.to_string (), e.message);
+                debug ("handler already registered at path %s: %s", dp.object_path, e.message);
             }
         }
     }
@@ -297,26 +263,12 @@ public class DeviceManagerDBusProxy : Object {
      *
      * return device path string that can be used as ObjectPath
      */
-    private string make_device_path (Device dev) {
-        string clean_id = dev.device_id;
-        if (clean_id == null || clean_id == "") {
-            clean_id = "%d".printf (this.device_idx++);
-        } else {
-            var sb = new StringBuilder ();
-            int len = clean_id.length;
-            for (int i = 0; i < len; i++) {
-                char c = clean_id[i];
-                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-                    sb.append_c (c);
-                } else {
-                    sb.append_c ('_');
-                }
-            }
-            clean_id = sb.str;
-            if (clean_id.length > 8) {
-                clean_id = clean_id.substring (0, 8);
-            }
-        }
-        return "/org/xconnect/device/%s".printf (clean_id);
+    private string make_device_path () {
+        var path = "/org/xconnect/device/%d".printf (this.device_idx);
+
+        // bump device index
+        this.device_idx++;
+
+        return path;
     }
 }

@@ -67,6 +67,7 @@ DESTDIR=/tmp/xconnect ninja -C build install
 | `xconnect-app` | GUI — system tray icon with device management window |
 
 For a complete guide to all commands, options, and feature alignment between CLI and GUI, see [FEATURES.md](file:///home/twilight/Projects/xconnect/FEATURES.md).
+For developer and AI agent workflow guidelines, command order, and build instructions, see [AGENTS.md](file:///home/twilight/Projects/xconnect/AGENTS.md).
 
 ## Daemon
 
@@ -135,50 +136,26 @@ The window includes:
 
 ## CLI client
 
-All `xconnectctl` commands support smart device targeting using **Short ID** (`80eeceab`), **Numeric Index** (`0`), **Device Name** (`Galaxy`), or full **D-Bus Path** (`/org/xconnect/device/80eeceab`).
-
 ```bash
-# List discovered & paired devices (displays index, short ID, name, status)
+# List devices
 xconnectctl list-devices
 
-# Initiate pairing (displays 8-character verification key)
-xconnectctl pair-device 80eeceab
+# Show device details
+xconnectctl show-device /org/xconnect/device/0
 
-# Show device details & capabilities
-xconnectctl show-device Galaxy
+# Share file/URL/text
+xconnectctl share-file /org/xconnect/device/0 /path/to/file
+xconnectctl share-url /org/xconnect/device/0 https://example.com
+xconnectctl share-text /org/xconnect/device/0 "Hello from desktop"
 
-# Show active notifications (with pipe '|' separated action buttons)
-xconnectctl notifications 0
+# Send SMS
+xconnectctl send-sms /org/xconnect/device/0 "+1234567890" "Message text"
 
-# Dismiss / cancel a notification
-xconnectctl dismiss 80eeceab 0
+# Find device (make it ring)
+xconnectctl find-device /org/xconnect/device/0
 
-# Interact with notification (trigger action or send inline reply)
-xconnectctl interact 0 0 Like
-xconnectctl interact Galaxy 0 reply "On my way!"
-
-# Share file / URL / text snippet
-xconnectctl share-file 80eeceab /path/to/photo.jpg
-xconnectctl share-url Galaxy "https://example.com"
-xconnectctl share-text 0 "Hello from terminal"
-
-# Send SMS message
-xconnectctl send-sms Galaxy "+1234567890" "Meeting at 5 PM"
-
-# Lock and mirror a phone through ADB
-xconnectctl lock 80eeceab
-xconnectctl mirror-screen 80eeceab
-xconnectctl mirror-stop
-
-# Install an APK through ADB
-xconnectctl install-apk 80eeceab /path/to/app.apk
-
-# Ring phone (Find My Phone)
-xconnectctl find-device 80eeceab
-
-# Show battery & cellular status
-xconnectctl show-battery 80eeceab
-xconnectctl show-connectivity Galaxy
+# Show battery
+xconnectctl show-battery /org/xconnect/device/0
 ```
 
 ## Configuration
@@ -188,18 +165,6 @@ discovery and saved to the config file automatically.
 
 The config file is at `~/.config/xconnect/xconnect.conf`. You can edit it
 via the GUI (Settings → Config Editor) or directly.
-
-Presenter settings:
-
-```ini
-[main]
-presenter_fullscreen_key = F5
-presenter_sensitivity = 4.0
-```
-
-Wayland input backends are included but **have not been tested**. `wtype` is
-used for Unicode text and named keys, while `ydotool` is used for pointer and
-fallback input. `ydotoold` and `/dev/uinput` access are required for the latter.
 
 ### Custom device addresses
 

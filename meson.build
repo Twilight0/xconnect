@@ -35,7 +35,6 @@ xconnect_src = [
 	'src/xconnect/devicechannel.vala',
 	'src/xconnect/core.vala',
 	'src/xconnect/clipboard.vala',
-	'src/xconnect/clipboard-proxy.vala',
 	'src/xconnect/packethandlerinterface.vala',
 	'src/xconnect/packethandlerinterface-proxy.vala',
 	'src/xconnect/packethandlers.vala',
@@ -52,20 +51,16 @@ xconnect_src = [
 	'src/xconnect/connectivity-report-proxy.vala',
 	'src/xconnect/lockdevice.vala',
 	'src/xconnect/lockdevice-proxy.vala',
-	'src/xconnect/screenmirror.vala',
-	'src/xconnect/screenmirror-proxy.vala',
 	'src/xconnect/systemvolume.vala',
 	'src/xconnect/systemvolume-proxy.vala',
 	'src/xconnect/presenter.vala',
 	'src/xconnect/presenter-proxy.vala',
 	'src/xconnect/screensaver-inhibit.vala',
-	'src/xconnect/screensaver-inhibit-proxy.vala',
 	'src/xconnect/virtual-monitor.vala',
 	'src/xconnect/virtual-monitor-proxy.vala',
 	'src/xconnect/mousepad-proxy.vala',
 	'src/xconnect/mousepad.vala',
 	'src/xconnect/runcommand.vala',
-	'src/xconnect/runcommand-proxy.vala',
 	'src/xconnect/ping.vala',
 	'src/xconnect/ping-proxy.vala',
 	'src/xconnect/config.vala',
@@ -103,21 +98,13 @@ xconnectctl_src = [
   'src/xconnectctl/device-manager-iface.vala',
   'src/xconnectctl/device-iface.vala',
   'src/xconnectctl/battery-iface.vala',
-  'src/xconnectctl/connectivity-iface.vala',
   'src/xconnectctl/share-iface.vala',
   'src/xconnectctl/findmyphone-iface.vala',
   'src/xconnectctl/telephony-iface.vala',
-  'src/xconnectctl/ping-iface.vala',
-  'src/xconnectctl/clipboard-iface.vala',
-  'src/xconnectctl/runcommand-iface.vala',
-  'src/xconnectctl/screensaver-iface.vala',
-  'src/xconnectctl/notification-iface.vala',
-  'src/xconnectctl/lockdevice-iface.vala',
-  'src/xconnectctl/screenmirror-iface.vala',
 ]
 executable('xconnectctl', xconnectctl_src,
            dependencies : [glib_dep, gobject_dep,
-                           gio_dep, gio_unix_dep, json_glib_dep],
+                           gio_dep, gio_unix_dep],
            install: true)
 
 # tests
@@ -172,19 +159,6 @@ install_data('xconnect.conf',
               install_mode: 'rw-r--r--',
               install_tag: 'data')
 
-icondir = join_paths(get_option('datadir'), 'icons', 'hicolor', 'scalable', 'apps')
-install_data('gui/icons/xconnect.svg',
-             install_dir: icondir,
-             install_mode: 'rw-r--r--')
-
-gui_icondir = join_paths(xconnectdatadir, 'gui', 'icons')
-install_data('gui/icons/xconnect.svg',
-             'gui/icons/xconnect.png',
-             'gui/icons/xconnect-bw.svg',
-             'gui/icons/xconnect-bw.png',
-             install_dir: gui_icondir,
-             install_mode: 'rw-r--r--')
-
 
 # systemd user service
 systemd_user_dir = join_paths(get_option('prefix'), 'lib', 'systemd', 'user')
@@ -192,11 +166,11 @@ install_data('extra/xconnect.service',
              install_dir: systemd_user_dir,
              install_mode: 'rw-r--r--')
 
-# dbus session service auto-activation - intentionally NOT installed.
-# The daemon runs via the systemd user service. On split-bus setups
-# (Cinnamon + dbus-broker), installing this file causes the legacy
-# dbus-daemon to D-Bus-activate a second daemon with no TCP listener.
-# dbus-broker supports SystemdService= directly in the .service file.
+# dbus session service auto-activation
+dbus_service_dir = join_paths(get_option('datadir'), 'dbus-1', 'services')
+install_data('extra/org.xconnect.service',
+             install_dir: dbus_service_dir,
+             install_mode: 'rw-r--r--')
 
 # man pages
 mandir = join_paths(get_option('mandir'), 'man1')

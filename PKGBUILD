@@ -1,6 +1,6 @@
-# Maintainer: Twilight0 <twilight0@vivaldi.net>
-pkgname=xconnect
-pkgver=2.4.0
+# Maintainer: Twilight0 <twilight@freemail.gr>
+pkgname=xconnect-app
+pkgver=2.0.1
 pkgrel=1
 pkgdesc="KDE Connect protocol implementation in Vala/C with GTK3/XApp GUI"
 arch=('x86_64')
@@ -25,12 +25,6 @@ makedepends=(
     'ninja'
     'pkg-config'
 )
-optdepends=(
-    'scrcpy: screen mirroring (mirror command)'
-    'android-tools: ADB device control (lock and APK installation)'
-    'wtype: Wayland Unicode text and key injection (untested)'
-    'ydotool: Wayland pointer and fallback input injection (untested; requires ydotoold and uinput access)'
-)
 provides=('xconnectctl' 'xconnect-app')
 
 build() {
@@ -53,7 +47,6 @@ package() {
     # Install GUI
     install -Dm755 gui/xconnect-app.py "$pkgdir/usr/bin/xconnect-app"
     install -Dm755 gui/dbus_client.py "$pkgdir/usr/share/xconnect/gui/dbus_client.py"
-    install -Dm755 gui/adb_utils.py "$pkgdir/usr/share/xconnect/gui/adb_utils.py"
 
     # Desktop file
     install -Dm644 gui/xconnect.desktop \
@@ -75,12 +68,8 @@ package() {
         "$pkgdir/usr/share/icons/hicolor/scalable/apps/xconnect.svg"
     install -Dm644 gui/icons/xconnect.png \
         "$pkgdir/usr/share/icons/hicolor/128x128/apps/xconnect.png"
-    install -Dm644 gui/icons/xconnect.svg \
-        "$pkgdir/usr/share/xconnect/gui/icons/xconnect.svg"
-    install -Dm644 gui/icons/xconnect.png \
-        "$pkgdir/usr/share/xconnect/gui/icons/xconnect.png"
-    install -Dm644 gui/icons/xconnect-bw.svg \
-        "$pkgdir/usr/share/xconnect/gui/icons/xconnect-bw.svg"
     install -Dm644 gui/icons/xconnect-bw.png \
         "$pkgdir/usr/share/xconnect/gui/icons/xconnect-bw.png"
+    install -Dm644 gui/icons/xconnect.png \
+        "$pkgdir/usr/share/xconnect/gui/icons/xconnect.png"
 }

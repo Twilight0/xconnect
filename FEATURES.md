@@ -1,131 +1,174 @@
-# xconnect Comprehensive Feature Reference, Parity & Roadmap
+# xconnect Feature Reference & Alignment
 
-This document serves as the single authoritative reference for **`xconnect`**, detailing active features, interface parity between the CLI (`xconnectctl`) and GTK3 GUI (`xconnect-app`), protocol capability audit status, and the development roadmap.
+This document outlines all features supported by **`xconnect`**, providing a detailed comparison between the **CLI client (`xconnectctl`)** and the **GTK GUI client (`xconnect-app`)**.
+
+Both interfaces communicate directly with the core `xconnect` daemon over D-Bus (`org.xconnect`), ensuring **100% feature and architectural parity**.
 
 ---
 
 ## 1. Feature Parity Matrix
 
-Both `xconnectctl` and `xconnect-app` communicate directly with the core Vala daemon over D-Bus (`org.xconnect`), ensuring full functional parity across interfaces.
-
-| Feature / Action | CLI (`xconnectctl`) | GUI (`xconnect-app`) | Protocol Capability & Status |
+| Feature / Action | CLI (`xconnectctl`) | GUI (`xconnect-app`) | Protocol Capability |
 |---|---|---|---|
-| **Device Discovery** | `xconnectctl list-devices` | Left sidebar list | `kdeconnect.identity` (UDP/mDNS) ✅ |
-| **Device Specs & Info** | `xconnectctl show-device <target>` | Device details panel | Permanent Unique Device ID (`/org/xconnect/device/<id>`) ✅ |
-| **Smart CLI Targeting** | Supports `0`, `Galaxy`, `80eece...`, path | Click device list item | Dynamic D-Bus path resolution ✅ |
-| **Initiate Pairing** | `xconnectctl pair <path>` | **Pair** button | `kdeconnect.pair` (`pair: true`) ✅ |
-| **Accept Pairing** | `xconnectctl accept <path>` | **Accept** dialog button | `kdeconnect.pair` (`pair: true`) ✅ |
-| **Reject Pairing** | `xconnectctl reject <path>` | **Reject** dialog button | `kdeconnect.pair` (`pair: false`) ✅ |
-| **Unpair / Forget** | `xconnectctl remove <path>` | **Unpair / Forget** button | `kdeconnect.pair` (`pair: false`) ✅ |
-| **Verification Key** | Printed in CLI output | Displayed in GTK dialog | SHA-256 (Public DERs + Timestamp) ✅ |
-| **Battery Telemetry** | `xconnectctl battery <path>` | Battery meter widget | `kdeconnect.battery` ✅ |
-| **Cellular Network Info** | `xconnectctl show-connectivity <path>` | Signal strength meter | `kdeconnect.connectivity_report` ✅ |
-| **Find My Phone** | `xconnectctl find <path>` | **Ring Phone** button | `kdeconnect.findmyphone.request` ✅ |
-| **Share File** | `xconnectctl share-file <path> <file>` | **Send File...** picker | `kdeconnect.share.request` ✅ |
-| **Share URL** | `xconnectctl share-url <path> <url>` | **Send Link** entry | `kdeconnect.share.request` ✅ |
-| **Share Text** | `xconnectctl share-text <path> <text>` | **Send Text** entry | `kdeconnect.share.request` ✅ |
-| **Send SMS** | `xconnectctl send-sms <path> <num> <msg>` | SMS composer dialog | `kdeconnect.sms.request` ✅ |
-| **Clipboard Sync** | Automatic / D-Bus | Automatic / Tray toggle | `kdeconnect.clipboard` ✅ |
-| **Remote Touchpad / Mouse** | Automatic / D-Bus | Touchpad listener | `kdeconnect.mousepad` (libxtst) ✅ |
-| **Remote Presentation Pointer**| Automatic / D-Bus | Presentation controls | `kdeconnect.presenter` ✅ |
-| **Remote Run Command** | Automatic / D-Bus | Action buttons | `kdeconnect.runcommand` ✅ |
-| **MPRIS Media Control** | Automatic / D-Bus | Media player widget | `kdeconnect.mpris` ✅ |
-| **System Volume Control** | Automatic / D-Bus | Volume slider | `kdeconnect.systemvolume` ✅ |
-| **Lock Device / Screen** | Automatic / D-Bus | **Lock** button | `kdeconnect.lock.request` ✅ |
-| **Telephony Call Mute** | Automatic / D-Bus | **Mute Ringtone** button | `kdeconnect.telephony.request_mute` ✅ |
-| **Screensaver Inhibit** | Packet parsing / D-Bus signal | Partial; desktop inhibitor backend pending | `kdeconnect.screensaver.inhibit` 🛠️ |
-| **Virtual Monitor** | Not planned | No virtual display/RDP backend | `kdeconnect.virtualmonitor.request` ❌ |
-| **Notification Mirroring** | `xconnectctl notifications <path>` | Notification history panel | `kdeconnect.notification` ✅ |
-| **Notification Actions** | `xconnectctl interact <path> <id> <act>` | Action buttons (`\|` separated) | `kdeconnect.notification.action` ✅ |
-| **Notification Dismissal** | `xconnectctl dismiss <path> <id>` | Notification row `X` button | `kdeconnect.notification` (cancel) ✅ |
-| **Messenger Emoji Fallback**| Automatic | Automatic | Smart Emoji Sniffer + `RemoteInput` ✅ |
-| **Cinnamon Inline Reply** | Native D-Bus signal | Integrated inline entry | `NotificationReplied` & `RemoteInput` ✅ |
-| **Systemd Service Control** | `xconnectctl start-daemon`/`stop-daemon` | Service launcher | systemd user unit ✅ |
+| **Device Discovery** | `xconnectctl list-devices` | Left sidebar list | `kdeconnect.identity` (UDP/TCP) |
+| **Device Information** | `xconnectctl show-device <path>` | Device details panel | Device specs & capability list |
+| **Initiate Pairing** | `xconnectctl pair <path>` | **Pair** button | `kdeconnect.pair` (`pair: true`) |
+| **Accept Pairing** | `xconnectctl accept <path>` | **Accept** dialog button | `kdeconnect.pair` (`pair: true`) |
+| **Reject Pairing** | `xconnectctl reject <path>` | **Reject** dialog button | `kdeconnect.pair` (`pair: false`) |
+| **Unpair / Forget** | `xconnectctl remove <path>` | **Unpair / Forget** button | `kdeconnect.pair` (`pair: false`) |
+| **Verification Key** | Printed in CLI output | Displayed in dialog text | SHA-256 (Public DERs + Timestamp) |
+| **Battery Monitoring** | `xconnectctl battery <path>` | Battery indicator & percentage | `kdeconnect.battery` |
+| **Find My Phone** | `xconnectctl find <path>` | **Ring Phone** button | `kdeconnect.findmyphone.request` |
+| **Share File** | `xconnectctl share-file <path> <file>` | **Send File...** picker | `kdeconnect.share.request` |
+| **Share URL** | `xconnectctl share-url <path> <url>` | **Send Link / URL** entry | `kdeconnect.share.request` |
+| **Share Text** | `xconnectctl share-text <path> <text>` | **Send Text** entry | `kdeconnect.share.request` |
+| **Send SMS** | `xconnectctl send-sms <path> <num> <msg>` | SMS composer dialog | `kdeconnect.sms.request` |
+| **Clipboard Sync** | Automatic / D-Bus | Automatic / Tray toggle | `kdeconnect.clipboard` |
+| **Notification Mirroring** | Automatic | Notification history panel | `kdeconnect.notification` |
+| **MPRIS Media Control** | Automatic / D-Bus | Media player widget | `kdeconnect.mpris` |
+| **System Service Control** | `xconnectctl start-daemon`/`stop-daemon` | Automated service launch | systemd user service |
 
 ---
 
-## 2. Complete Protocol Capability Audit
+## 2. CLI Reference (`xconnectctl`)
 
-| Capability | Status | Notes |
-|---|---|---|
-| `kdeconnect.battery` | ✅ | battery.vala + battery-proxy.vala |
-| `kdeconnect.clipboard` | ✅ | clipboard.vala + clipboard-proxy.vala |
-| `kdeconnect.clipboard.connect` | ✅ | clipboard.vala: handles initial connection handshake & content |
-| `kdeconnect.connectivity_report` | ✅ | connectivity-report.vala + connectivity-report-proxy.vala |
-| `kdeconnect.contacts.request_all_uids_timestamps` | ❌ | Pending Roadmap (Priority 3) |
-| `kdeconnect.contacts.request_vcards_by_uid` | ❌ | Pending Roadmap (Priority 3) |
-| `kdeconnect.contacts.response_uids_timestamps` | ❌ | Pending Roadmap (Priority 3) |
-| `kdeconnect.contacts.response_vcards` | ❌ | Pending Roadmap (Priority 3) |
-| `kdeconnect.digitizer` | ❌ | Stylus pen & pressure digitizer (Priority 3) |
-| `kdeconnect.digitizer.session` | ❌ | Stylus pen session management (Priority 3) |
-| `kdeconnect.findmyphone.request` | ✅ | findmyphone.vala + findmyphone-proxy.vala |
-| `kdeconnect.lock.request` | ✅ | lockdevice.vala + lockdevice-proxy.vala |
-| `kdeconnect.mousepad.request` | ✅ | mousepad.vala (remote trackpad touch input via libxtst) |
-| `kdeconnect.mousepad.echo` | ❌ Not planned | Latency testing echo is out of scope |
-| `kdeconnect.mousepad.keyboardstate` | ❌ Not planned | CapsLock/NumLock synchronization is out of scope |
-| `kdeconnect.mpris` | ✅ | mpris.vala + mpris-proxies.vala |
-| `kdeconnect.mpris.request` | ✅ | mpris.vala + mpris-proxies.vala |
-| `kdeconnect.notification` | ✅ | notification.vala + notification-proxy.vala |
-| `kdeconnect.notification.request` | ✅ | notification.vala + notification-proxy.vala |
-| `kdeconnect.notification.action` | ✅ | notification.vala: action buttons via libnotify & xconnectctl |
-| `kdeconnect.notification.reply` | ✅ | notification.vala: Cinnamon NotificationReplied & RemoteInput |
-| `kdeconnect.notification.cancel` | ✅ | notification.vala: xconnectctl dismiss & GUI cancel |
-| `messenger.emoji_reaction_fallback` | ✅ | notification.vala: Smart Emoji Sniffer for com.facebook.orca |
-| `kdeconnect.ping` | ✅ | ping.vala + ping-proxy.vala |
-| `kdeconnect.presenter` | ✅ | presenter.vala + presenter-proxy.vala |
-| `kdeconnect.runcommand` | ✅ | runcommand.vala + runcommand-proxy.vala |
-| `kdeconnect.runcommand.request` | ✅ | runcommand.vala + runcommand-proxy.vala |
-| `kdeconnect.screensaver.inhibit` | 🛠️ Partial | Packet parsing and D-Bus signal only |
-| `kdeconnect.sftp` | ❌ | Pending Roadmap (Priority 1: Top Priority) |
-| `kdeconnect.sftp.request` | ❌ | Pending Roadmap (Priority 1: Top Priority) |
-| `kdeconnect.share.request` | ✅ | share.vala + share-proxy.vala |
-| `kdeconnect.share.request.update` | ❌ | Real-time transfer progress updates |
-| `kdeconnect.shareinputdevices` | ❌ Not planned | Superseded by scrcpy input sharing |
-| `kdeconnect.shareinputdevices.request` | ❌ Not planned | Superseded by scrcpy input sharing |
-| `kdeconnect.sms.request` | ✅ | telephony.vala (send SMS) |
-| `kdeconnect.sms.request_conversation` | ❌ | Pending Roadmap (Priority 2: Medium Priority) |
-| `kdeconnect.sms.request_conversations` | ❌ | Pending Roadmap (Priority 2: Medium Priority) |
-| `kdeconnect.sms.request_attachment` | ❌ | Pending Roadmap (Priority 2: Medium Priority) |
-| `kdeconnect.sms.messages` | ❌ | Pending Roadmap (Priority 2: Medium Priority) |
-| `kdeconnect.sms.attachment_file` | ❌ | Pending Roadmap (Priority 2: Medium Priority) |
-| `kdeconnect.systemvolume` | ✅ | systemvolume.vala + systemvolume-proxy.vala |
-| `kdeconnect.systemvolume.request` | ✅ | systemvolume.vala + systemvolume-proxy.vala |
-| `kdeconnect.telephony` | ✅ | telephony.vala + telephony-proxy.vala |
-| `kdeconnect.telephony.request_mute` | ✅ | telephony.vala: send_mute() mutes call ringtone |
-| `kdeconnect.virtualmonitor.request` | ❌ Not planned | No virtual display/RDP backend |
+`xconnectctl` provides full command-line control over all daemon functions. Every long-form command has a shorthand alias for convenience.
+
+### Device & Pairing Management
+
+* **`list-devices`** *(alias: `list`)*
+  ```bash
+  xconnectctl list
+  ```
+  Lists all discovered and paired devices, including object paths, names, types, connection status, and pairing status.
+
+* **`show-device <path>`** *(alias: `show`)*
+  ```bash
+  xconnectctl show /org/xconnect/device/0
+  ```
+  Displays full technical details of the device (ID, Name, Type, Protocol Version, IP Address, Active/Connected state, incoming and outgoing capabilities).
+
+* **`pair-device <path>`** *(alias: `pair`)*
+  ```bash
+  xconnectctl pair /org/xconnect/device/0
+  ```
+  Initiates a pairing request to the device and outputs the **8-character verification key** (e.g. `C87D75EE`).
+  * *Behavior Note*: If the device is active, the request is sent immediately. If offline/connecting, the request is queued and sent as soon as the phone opens a TLS channel.
+
+* **`accept-pair <path>`** *(alias: `accept`)*
+  ```bash
+  xconnectctl accept /org/xconnect/device/0
+  ```
+  Accepts an incoming pairing request initiated from a remote phone.
+
+* **`reject-pair <path>`** *(alias: `reject`)*
+  ```bash
+  xconnectctl reject /org/xconnect/device/0
+  ```
+  Rejects an incoming pairing request.
+
+* **`remove-device <path>`** *(alias: `remove`)*
+  ```bash
+  xconnectctl remove /org/xconnect/device/0
+  ```
+  Unpairs and removes the device from local configuration.
+
+* **`allow-device <path>`** *(alias: `allow`)*
+  ```bash
+  xconnectctl allow /org/xconnect/device/0
+  ```
+  Marks a device as allowed to connect.
 
 ---
 
-## 3. Development Roadmap & Priorities
+### Status & Telemetry
 
-### 🥇 Priority 1: SFTP Remote Filesystem Access (Top Priority)
-`kdeconnect.sftp` + `kdeconnect.sftp.request`
+* **`show-battery <path>`** *(alias: `battery`)*
+  ```bash
+  xconnectctl battery /org/xconnect/device/0
+  ```
+  Displays battery percentage level and charging status (`Charging` or `Discharging`).
 
-Mount phone filesystem on PC via SFTP over Wi-Fi. Request SFTP server port & password from phone, parse response, mount storage via `sshfs` / `gio mount sftp://...`, and manage unmount lifecycle on disconnect.
-- [ ] Implement `sftp.vala` packet handler and `sftp-proxy.vala` D-Bus interface
-- [ ] Add `mount-sftp` / `unmount-sftp` CLI commands to `xconnectctl`
-- [ ] Add **Mount Phone Storage** button to `xconnect-app` GUI
+---
 
-### 🥈 Priority 2: Medium Priority Features
+### Remote Actions & Content Sharing
 
-#### SMS Conversation Threads & MMS
-`kdeconnect.sms.request_conversations` + `sms.request_conversation` + `sms.messages` + `sms.request_attachment` + `sms.attachment_file`
+* **`find-device <path>`** *(alias: `find`)*
+  ```bash
+  xconnectctl find /org/xconnect/device/0
+  ```
+  Triggers the **Find My Phone** alarm, causing the phone to ring loudly even if set to silent/vibrate.
 
-Full SMS/MMS conversation thread history, reading past text messages, and downloading attached photos/files.
-- [ ] Implement thread list handler and conversation message stream parser
-- [ ] Expose thread history and message streams over D-Bus
-- [ ] Add `list-conversations` and `show-conversation` CLI commands
-- [ ] Add interactive SMS chat view tab to `xconnect-app` GUI
+* **`share-file <path> <filepath>`**
+  ```bash
+  xconnectctl share-file /org/xconnect/device/0 /home/user/Pictures/photo.jpg
+  ```
+  Transfers a local file to the phone over the secure file transfer socket.
 
-#### Generic App Reaction Fallback Engine
-`messenger.emoji_reaction_fallback` / Configurable Package Rules
+* **`share-url <path> <url>`**
+  ```bash
+  xconnectctl share-url /org/xconnect/device/0 "https://example.com"
+  ```
+  Sends a web URL to the phone and opens it in the phone's default browser.
 
-Extend the Messenger Smart Emoji Reaction Fallback into a configurable engine for any Android app (e.g., Instagram, Facebook Lite) that uses `PendingIntent.getActivity()` action buttons blocked by Android OS background activity launch restrictions.
-- [ ] Add configurable package list (`fallback_apps=com.facebook.orca,com.instagram.android`) in `xconnect.conf`
-- [ ] Intercept blocked action buttons prior to transmission and route sniffed reaction emojis via `RemoteInput` reply
+* **`share-text <path> <text>`**
+  ```bash
+  xconnectctl share-text /org/xconnect/device/0 "Hello from Linux terminal"
+  ```
+  Sends a text string snippet to the phone.
 
-### 🥉 Priority 3: Low Priority Features
-* **Contacts Sync (`kdeconnect.contacts.*`):** Fetch phone contact address book metadata and vCards to resolve contact names and avatars.
-* **Digitizer / Stylus Pen Tablet (`kdeconnect.digitizer.*`):** Pressure-sensitive pen & tilt input for digital drawing apps (Krita/GIMP).
-* **Share Input Devices (`kdeconnect.shareinputdevices.*`):** Not planned; scrcpy provides the preferred input-sharing path.
-* **Mousepad Echo & Keyboard State (`kdeconnect.mousepad.echo` / `keyboardstate`):** Not planned; latency testing and CapsLock/NumLock synchronization are out of scope.
+* **`send-sms <path> <phone_number> <message>`**
+  ```bash
+  xconnectctl send-sms /org/xconnect/device/0 "+1234567890" "Meeting at 5 PM"
+  ```
+  Sends an SMS text message using the mobile device's cellular connection.
+
+---
+
+### Service Control
+
+* **`start-daemon`**
+  ```bash
+  xconnectctl start-daemon
+  ```
+  Starts the `xconnect` user systemd service.
+
+* **`stop-daemon`**
+  ```bash
+  xconnectctl stop-daemon
+  ```
+  Stops the `xconnect` user systemd service.
+
+---
+
+## 3. GUI Reference (`xconnectapp`)
+
+`xconnect-app` is a GTK3/XApp application featuring a desktop tray icon and main control window.
+
+* **System Tray Icon**:
+  * **Left-click**: Toggle main window visibility.
+  * **Right-click**: Context menu with quick status, Open, and Quit.
+* **Device Sidebar**: Live status indicator (Active, Inactive, Unpaired) and battery percentage widget for each discovered device.
+* **Pairing Request Dialogs**:
+  * Incoming pairing requests prompt a modal GTK dialog containing the 8-character **Verification Key** matching the code shown on the phone.
+  * Provides **Accept** and **Reject** response buttons.
+* **Actions Panel**:
+  * Buttons for **Ring Phone**, **Send File**, **Send Link**, **Send Text**, and **Send SMS**.
+* **Media & Notifications**:
+  * Integrated MPRIS media playback control panel for controlling phone media players.
+  * Notification stream viewer displaying mirrored phone notifications.
+
+---
+
+## 4. Pairing Protocol & Notification Behavior
+
+### Two-Way Pairing Handshake
+
+1. **PC -> Phone (`xconnectctl pair <path>`)**:
+   - PC sends `kdeconnect.pair` over the active TLS connection.
+   - Calculates and displays the 8-character verification key.
+   - **Android Behavior**: The pairing prompt arrives in the Android **Notification Shade** (swipe down from top of screen). On Android/Samsung One UI, background service notifications do not pop up as full-screen overlays by default; pulling down the notification bar shows the **ACCEPT** / **REJECT** options along with the verification key.
+
+2. **Phone -> PC**:
+   - Tapping **REQUEST PAIRING** inside the KDE Connect app on the phone sends `kdeconnect.pair` to `xconnect`.
+   - On the PC, a GTK modal prompt appears in `xconnect-app`, or can be accepted via terminal using `xconnectctl accept /org/xconnect/device/0`.
