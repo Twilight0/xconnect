@@ -14,7 +14,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.Mousepad")]
-class MousepadHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class MousepadHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private MousepadHandler handler = null;

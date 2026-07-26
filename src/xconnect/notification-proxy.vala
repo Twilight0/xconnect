@@ -14,7 +14,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.Notifications")]
-class NotificationHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class NotificationHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private NotificationHandler handler = null;

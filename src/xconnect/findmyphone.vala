@@ -52,6 +52,7 @@ class FindMyPhoneHandler : Object, PacketHandlerInterface {
 
     public void find (Device dev) {
         var pkt = new Packet (FIND_MY_PHONE, new Json.Object ());
+        debug ("sending findmyphone request to %s", dev.device_name);
         dev.send (pkt);
     }
 

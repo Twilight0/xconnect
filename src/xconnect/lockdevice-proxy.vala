@@ -14,7 +14,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.LockDevice")]
-class LockDeviceHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class LockDeviceHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private LockDeviceHandler handler = null;

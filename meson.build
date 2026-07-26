@@ -98,6 +98,7 @@ xconnectctl_src = [
   'src/xconnectctl/device-manager-iface.vala',
   'src/xconnectctl/device-iface.vala',
   'src/xconnectctl/battery-iface.vala',
+  'src/xconnectctl/connectivity-iface.vala',
   'src/xconnectctl/share-iface.vala',
   'src/xconnectctl/findmyphone-iface.vala',
   'src/xconnectctl/telephony-iface.vala',
@@ -178,6 +179,19 @@ install_data('gui/icons/xconnect.svg',
 systemd_user_dir = join_paths(get_option('prefix'), 'lib', 'systemd', 'user')
 install_data('extra/xconnect.service',
              install_dir: systemd_user_dir,
+             install_mode: 'rw-r--r--')
+
+# dbus session service auto-activation - intentionally NOT installed.
+# The daemon runs via the systemd user service. On split-bus setups
+# (Cinnamon + dbus-broker), installing this file causes the legacy
+# dbus-daemon to D-Bus-activate a second daemon with no TCP listener.
+# dbus-broker supports SystemdService= directly in the .service file.
+
+# man pages
+mandir = join_paths(get_option('mandir'), 'man1')
+install_data('extra/xconnect.1',
+             'extra/xconnectctl.1',
+             install_dir: mandir,
              install_mode: 'rw-r--r--')
 
 # other targets

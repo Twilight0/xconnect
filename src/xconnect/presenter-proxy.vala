@@ -14,7 +14,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.Presenter")]
-class PresenterHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class PresenterHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private PresenterHandler handler = null;

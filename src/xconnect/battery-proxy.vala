@@ -17,7 +17,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.Battery")]
-class BatteryHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class BatteryHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private BatteryHandler battery_handler = null;

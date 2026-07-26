@@ -30,6 +30,7 @@ MANAGER_IFACE = """
     <method name="ListDevices">
       <arg type="ao" name="result" direction="out"/>
     </method>
+    <method name="Refresh"/>
     <method name="AddCustomDevice">
       <arg type="s" name="address" direction="in"/>
     </method>
@@ -204,12 +205,23 @@ class MConnectDBus:
         self._device_proxies = {}  # path -> {iface_name: proxy}
         self._connected = False
 
-    def _new_proxy(self, name, path, interface):
+        self._manager_info = Gio.DBusNodeInfo.new_for_xml(MANAGER_IFACE).interfaces[0]
+        self._device_info = Gio.DBusNodeInfo.new_for_xml(DEVICE_IFACE).interfaces[0]
+        self._battery_info = Gio.DBusNodeInfo.new_for_xml(BATTERY_IFACE).interfaces[0]
+        self._ping_info = Gio.DBusNodeInfo.new_for_xml(PING_IFACE).interfaces[0]
+        self._share_info = Gio.DBusNodeInfo.new_for_xml(SHARE_IFACE).interfaces[0]
+        self._findmyphone_info = Gio.DBusNodeInfo.new_for_xml(FINDMYPHONE_IFACE).interfaces[0]
+        self._telephony_info = Gio.DBusNodeInfo.new_for_xml(TELEPHONY_IFACE).interfaces[0]
+        self._connectivity_info = Gio.DBusNodeInfo.new_for_xml(CONNECTIVITY_IFACE).interfaces[0]
+        self._lockdevice_info = Gio.DBusNodeInfo.new_for_xml(LOCKDEVICE_IFACE).interfaces[0]
+        self._systemvolume_info = Gio.DBusNodeInfo.new_for_xml(SYSTEMVOLUME_IFACE).interfaces[0]
+
+    def _new_proxy(self, name, path, interface, info=None):
         if self._conn:
             return Gio.DBusProxy.new_sync(
                 self._conn,
                 Gio.DBusProxyFlags.NONE,
-                None,
+                info,
                 name,
                 path,
                 interface,
@@ -219,46 +231,53 @@ class MConnectDBus:
             return Gio.DBusProxy.new_for_bus_sync(
                 Gio.BusType.SESSION,
                 Gio.DBusProxyFlags.NONE,
-                None,
+                info,
                 name,
                 path,
                 interface,
                 None
             )
 
-        self._manager_info = Gio.DBusNodeInfo.new_for_xml(MANAGER_IFACE)
-        self._device_info = Gio.DBusNodeInfo.new_for_xml(DEVICE_IFACE)
-        self._battery_info = Gio.DBusNodeInfo.new_for_xml(BATTERY_IFACE)
-        self._ping_info = Gio.DBusNodeInfo.new_for_xml(PING_IFACE)
-        self._share_info = Gio.DBusNodeInfo.new_for_xml(SHARE_IFACE)
-        self._findmyphone_info = Gio.DBusNodeInfo.new_for_xml(FINDMYPHONE_IFACE)
-        self._telephony_info = Gio.DBusNodeInfo.new_for_xml(TELEPHONY_IFACE)
-        self._connectivity_info = Gio.DBusNodeInfo.new_for_xml(CONNECTIVITY_IFACE)
-        self._lockdevice_info = Gio.DBusNodeInfo.new_for_xml(LOCKDEVICE_IFACE)
-        self._systemvolume_info = Gio.DBusNodeInfo.new_for_xml(SYSTEMVOLUME_IFACE)
+    def _connect_systemd_bus(self):
+        """Try connecting to the systemd user bus (dbus-broker) first.
+
+        On split-bus setups (Cinnamon + dbus-broker), the session bus
+        (BusType.SESSION) is a legacy dbus-daemon. The xconnect daemon
+        registers on dbus-broker via the systemd user service.
+        """
+        uid = os.getuid()
+        bus_addr = f"unix:path=/run/user/{uid}/bus"
+        if not os.path.exists(f"/run/user/{uid}/bus"):
+            return None
+        try:
+            return Gio.DBusConnection.new_for_address_sync(
+                bus_addr,
+                Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
+                | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                None,
+                None,
+            )
+        except Exception:
+            return None
 
     def connect(self):
         """Connect to the xconnect D-Bus service."""
-        try:
-            self._conn = None
-            uid = os.getuid()
-            user_bus_address = f"unix:path=/run/user/{uid}/bus"
-            if os.path.exists(f"/run/user/{uid}/bus"):
-                try:
-                    self._conn = Gio.DBusConnection.new_for_address_sync(
-                        user_bus_address,
-                        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
-                        None,
-                        None
-                    )
-                except Exception as e:
-                    print(f"Failed to connect to user bus at {user_bus_address}: {e}")
-                    self._conn = None
+        # Try systemd user bus first, then fall back to session bus
+        self._conn = self._connect_systemd_bus()
+        if self._conn is None:
+            try:
+                self._conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            except Exception as e:
+                print(f"Failed to connect to session bus: {e}")
+                self._connected = False
+                return False
 
+        try:
             self._manager = self._new_proxy(
                 BUS_NAME,
                 MANAGER_PATH,
-                "org.xconnect.DeviceManager"
+                "org.xconnect.DeviceManager",
+                self._manager_info
             )
             self._connected = True
 
@@ -326,8 +345,10 @@ class MConnectDBus:
             dev_proxy = self._new_proxy(
                 BUS_NAME,
                 path,
-                "org.xconnect.Device"
+                "org.xconnect.Device",
+                self._device_info
             )
+            self._fetch_all_properties(dev_proxy)
             self._devices[path] = dev_proxy
 
             # Add capability proxies
@@ -340,47 +361,44 @@ class MConnectDBus:
             cap_list = list(set(out_list + in_list))
 
             if "kdeconnect.battery" in cap_list:
-                self._device_proxies[path]["battery"] = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.Battery"
-                )
+                p = self._new_proxy(
+                    BUS_NAME, path, "org.xconnect.Device.Battery")
+                self._fetch_all_properties(p)
+                self._device_proxies[path]["battery"] = p
             if "kdeconnect.ping" in cap_list:
                 self._device_proxies[path]["ping"] = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.Ping"
-                )
-            if "kdeconnect.share" in cap_list:
+                    BUS_NAME, path, "org.xconnect.Device.Ping")
+            if "kdeconnect.share" in cap_list or "kdeconnect.share.request" in cap_list:
                 self._device_proxies[path]["share"] = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.Share"
-                )
+                    BUS_NAME, path, "org.xconnect.Device.Share")
             if ("kdeconnect.findmyphone.request" in cap_list
                     or "kdeconnect.findmyphone" in cap_list):
                 self._device_proxies[path]["findmyphone"] = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.FindMyPhone"
-                )
-            if "kdeconnect.telephony" in cap_list:
+                    BUS_NAME, path, "org.xconnect.Device.FindMyPhone")
+            if "kdeconnect.telephony" in cap_list or "kdeconnect.telephony.request" in cap_list:
                 tele_proxy = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.Telephony"
-                )
+                    BUS_NAME, path, "org.xconnect.Device.Telephony")
                 self._device_proxies[path]["telephony"] = tele_proxy
                 try:
                     tele_proxy.connect("g-signal", self._on_telephony_signal)
                 except Exception as e:
                     print(f"Failed to connect telephony signal: {e}")
             if "kdeconnect.connectivity_report" in cap_list:
-                self._device_proxies[path]["connectivity"] = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.ConnectivityReport"
-                )
+                p = self._new_proxy(
+                    BUS_NAME, path, "org.xconnect.Device.ConnectivityReport")
+                self._fetch_all_properties(p)
+                self._device_proxies[path]["connectivity"] = p
             if "kdeconnect.lock" in cap_list or "kdeconnect.lock.request" in cap_list:
-                self._device_proxies[path]["lockdevice"] = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.LockDevice"
-                )
-            if "kdeconnect.systemvolume" in cap_list:
+                p = self._new_proxy(
+                    BUS_NAME, path, "org.xconnect.Device.LockDevice")
+                self._fetch_all_properties(p)
+                self._device_proxies[path]["lockdevice"] = p
+            if "kdeconnect.systemvolume" in cap_list or "kdeconnect.systemvolume.request" in cap_list:
                 self._device_proxies[path]["systemvolume"] = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.SystemVolume"
-                )
-            if "kdeconnect.mpris" in cap_list:
+                    BUS_NAME, path, "org.xconnect.Device.SystemVolume")
+            if "kdeconnect.mpris" in cap_list or "kdeconnect.mpris.request" in cap_list:
                 self._device_proxies[path]["mpris"] = self._new_proxy(
-                    BUS_NAME, path, "org.xconnect.Device.Mpris"
-                )
+                    BUS_NAME, path, "org.xconnect.Device.Mpris")
 
             # Notification proxy (always register, incoming cap)
             try:
@@ -514,6 +532,8 @@ class MConnectDBus:
         result = []
         for path, proxy in self._devices.items():
             fp = self._get_prop(proxy, "CertificateFingerprint")
+            out_caps = proxy.get_cached_property("OutgoingCapabilities")
+            in_caps = proxy.get_cached_property("IncomingCapabilities")
             info = {
                 "path": path,
                 "id": self._get_prop(proxy, "Id"),
@@ -524,6 +544,8 @@ class MConnectDBus:
                 "active": self._get_prop(proxy, "IsActive"),
                 "connected": self._get_prop(proxy, "IsConnected"),
                 "fingerprint": fp,
+                "outgoing_capabilities": out_caps.unpack() if out_caps else [],
+                "incoming_capabilities": in_caps.unpack() if in_caps else [],
             }
             result.append((path, info))
         return result
@@ -664,7 +686,8 @@ class MConnectDBus:
         proxy = self._device_proxies.get(path, {}).get("share")
         if proxy:
             try:
-                proxy.ShareFile(file_path)
+                proxy.call_sync('ShareFile', GLib.Variant('(s)', (file_path,)),
+                                Gio.DBusCallFlags.NONE, -1, None)
                 return True
             except Exception as e:
                 print(f"Failed to share file: {e}")
@@ -675,7 +698,8 @@ class MConnectDBus:
         proxy = self._device_proxies.get(path, {}).get("share")
         if proxy:
             try:
-                proxy.ShareUrl(url)
+                proxy.call_sync('ShareUrl', GLib.Variant('(s)', (url,)),
+                                Gio.DBusCallFlags.NONE, -1, None)
                 return True
             except Exception as e:
                 print(f"Failed to share URL: {e}")
@@ -686,7 +710,8 @@ class MConnectDBus:
         proxy = self._device_proxies.get(path, {}).get("share")
         if proxy:
             try:
-                proxy.ShareText(text)
+                proxy.call_sync('ShareText', GLib.Variant('(s)', (text,)),
+                                Gio.DBusCallFlags.NONE, -1, None)
                 return True
             except Exception as e:
                 print(f"Failed to share text: {e}")
@@ -697,7 +722,8 @@ class MConnectDBus:
         proxy = self._device_proxies.get(path, {}).get("telephony")
         if proxy:
             try:
-                proxy.SendSms(number, message)
+                proxy.call_sync('SendSms', GLib.Variant('(ss)', (number, message)),
+                                Gio.DBusCallFlags.NONE, -1, None)
                 return True
             except Exception as e:
                 print(f"Failed to send SMS: {e}")
@@ -758,6 +784,15 @@ class MConnectDBus:
                 print(f"Failed to initiate pair: {e}")
         return False
 
+    def refresh(self):
+        """Trigger UDP network discovery scan in daemon."""
+        try:
+            if self._manager:
+                self._manager.Refresh()
+                self._enumerate_devices()
+        except Exception as e:
+            print(f"Failed to refresh devices: {e}")
+
     def set_device_added_callback(self, callback):
         """Set callback for when a new device is added."""
         self._device_added_callback = callback
@@ -765,6 +800,28 @@ class MConnectDBus:
     def set_device_removed_callback(self, callback):
         """Set callback for when a device is removed."""
         self._device_removed_callback = callback
+
+    def _fetch_all_properties(self, proxy):
+        """Call org.freedesktop.DBus.Properties.GetAll to populate cache."""
+        if self._conn is None:
+            return
+        try:
+            result = self._conn.call_sync(
+                BUS_NAME,
+                proxy.get_object_path(),
+                "org.freedesktop.DBus.Properties",
+                "GetAll",
+                GLib.Variant("(s)", (proxy.get_interface_name(),)),
+                None,
+                Gio.DBusCallFlags.NONE,
+                -1,
+                None,
+            )
+            if result:
+                for key, variant in result.unpack()[0].items():
+                    proxy.set_cached_property(key, variant)
+        except Exception:
+            pass
 
     @staticmethod
     def _get_prop(proxy, name):

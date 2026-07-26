@@ -81,7 +81,7 @@ public interface MprisProxy : Object {
 }
 
 [DBus (name = "org.xconnect.Device.Mpris")]
-class MprisHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class MprisHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private MprisHandler mpris_handler = null;

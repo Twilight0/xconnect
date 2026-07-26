@@ -17,7 +17,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.Telephony")]
-class TelephonyHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class TelephonyHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private TelephonyHandler telephony = null;

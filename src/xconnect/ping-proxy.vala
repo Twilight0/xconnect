@@ -17,7 +17,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.Ping")]
-class PingHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class PingHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private PingHandler ping_handler = null;

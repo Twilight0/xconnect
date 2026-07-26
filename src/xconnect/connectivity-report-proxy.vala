@@ -14,7 +14,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.ConnectivityReport")]
-class ConnectivityReportHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class ConnectivityReportHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private ConnectivityReportHandler handler = null;

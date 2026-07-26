@@ -45,7 +45,7 @@ namespace Xconnect {
          * command line 'command' wrapper
          */
         private struct Command {
-            string command; // textual command, ex. list, show, etc.
+            unowned string command; // textual command, ex. list, show, etc.
             int arg_count; // number of required parameters, not including command
             unowned CommandFunc clbk; // callback
 
@@ -62,21 +62,23 @@ namespace Xconnect {
             Intl.setlocale(LocaleCategory.ALL, "");
             try {
                 var opt_context = new OptionContext ();
-                opt_context.set_description (
-                    """Available commands:
-  list-devices         List devices
-  allow-device <path>  Allow device
-  remove-device <path> Remove device completely from config
-  show-device <path>   Show device details
-  show-battery <path>   Show device battery & charging
+                opt_context.set_summary (
+"""xconnectctl - Command line interface for xconnect
 
-  find-device <path> Find the device
+Usage:
+  xconnectctl [OPTIONS] <command> [args...]
 
-  share-url <path> <url>   Share URL with device
-  share-text <path> <text>  Share text with device
-  share-file <path> <file>  Share file with device
+Available commands:
+  list-devices                 List all discovered and paired devices
+  show-device <path>           Show detailed info & capabilities of a device
+  show-battery <path>          Show battery level and charging status
+  show-connectivity <path>     Show network type and signal strength
+  allow-device <path>          Allow device connections
+  remove-device <path>         Remove device completely from configuration
 
-  send-sms <number> <message>  Send SMS
+  pair-device <path>           Initiate pairing request to device (displays verification key)
+  accept-pair <path>           Accept an incoming pairing request
+  reject-pair <path>           Reject an incoming pairing request
 
   find-device <path>           Ring phone (Find My Phone)
   ping-device <path>           Send ping notification to device
@@ -89,7 +91,7 @@ namespace Xconnect {
   stop-daemon                  Stop xconnect systemd user service
   help                         Show this help message
 """
-                    );
+                );
                 opt_context.set_help_enabled (true);
                 opt_context.add_main_entries (options, null);
                 opt_context.parse (ref args);
@@ -127,23 +129,37 @@ namespace Xconnect {
                     return 1;
                 }
             }
-
             Command[] commands = {
                 Command ("list-devices", 0, cl.cmd_list_devices),
+                Command ("list", 0, cl.cmd_list_devices),
+                Command ("refresh", 0, cl.cmd_refresh),
                 Command ("allow-device", 1, cl.cmd_allow_device),
+                Command ("allow", 1, cl.cmd_allow_device),
                 Command ("remove-device", 1, cl.cmd_remove_device),
+                Command ("remove", 1, cl.cmd_remove_device),
+                Command ("pair-device", 1, cl.cmd_pair_device),
+                Command ("pair", 1, cl.cmd_pair_device),
+                Command ("accept-pair", 1, cl.cmd_accept_pair),
+                Command ("accept", 1, cl.cmd_accept_pair),
+                Command ("reject-pair", 1, cl.cmd_reject_pair),
+                Command ("reject", 1, cl.cmd_reject_pair),
                 Command ("find-device", 1, cl.cmd_find_device),
                 Command ("find", 1, cl.cmd_find_device),
                 Command ("ping-device", 1, cl.cmd_ping_device),
                 Command ("ping", 1, cl.cmd_ping_device),
                 Command ("show-device", 1, cl.cmd_show_device),
+                Command ("show", 1, cl.cmd_show_device),
                 Command ("show-battery", 1, cl.cmd_show_battery),
+                Command ("battery", 1, cl.cmd_show_battery),
+                Command ("show-connectivity", 1, cl.cmd_show_connectivity),
+                Command ("connectivity", 1, cl.cmd_show_connectivity),
                 Command ("share-url", 2, cl.cmd_share_url),
                 Command ("share-text", 2, cl.cmd_share_text),
                 Command ("share-file", 2, cl.cmd_share_file),
                 Command ("send-sms", 3, cl.cmd_send_sms),
                 Command ("start-daemon", 0, cl.cmd_start_daemon),
                 Command ("stop-daemon", 0, cl.cmd_stop_daemon),
+                Command ("help", 0, cl.cmd_help),
             };
             handle_command (remaining, commands);
 
@@ -200,12 +216,24 @@ namespace Xconnect {
                              (path) => {
                     try {
                         var dp = get_device (path);
-                        return "%s - %s".printf (dp.id, dp.name);
+                        var status = dp.is_paired ? "Paired" : "Unpaired (Available for pairing)";
+                        var active = dp.is_connected ? "Connected" : "Offline";
+                        return "%s [%s] (%s, %s) - Address: %s".printf (
+                            dp.name, dp.device_type, status, active, dp.address);
                     } catch (IOError e) {
                         warning ("error occurred: %s", e.message);
                         return "(error)";
                     }
                 });
+                return 0;
+            });
+        }
+
+        private int cmd_refresh (string[] args) {
+            return checked_dbus_call (() => {
+                var manager = get_manager ();
+                manager.Refresh ();
+                stdout.printf ("Triggered network discovery scan\n");
                 return 0;
             });
         }
@@ -229,6 +257,78 @@ namespace Xconnect {
                 stdout.printf ("Device removed\n");
                 return 0;
             });
+        }
+
+        private int cmd_pair_device (string[] args) {
+            return checked_dbus_call (() => {
+                var dp = args[0];
+                var device = get_device (new ObjectPath (dp));
+                device.Pair ();
+                try {
+                    var vkey = device.GetVerificationKey ();
+                    if (vkey != null && vkey.length > 0) {
+                        stdout.printf ("Pairing request sent to %s (Verification key: %s)\n", dp, vkey);
+                    } else {
+                        stdout.printf ("Pairing request sent to %s\n", dp);
+                    }
+                } catch (Error e) {
+                    stdout.printf ("Pairing request sent to %s\n", dp);
+                }
+                return 0;
+            });
+        }
+
+        private int cmd_accept_pair (string[] args) {
+            return checked_dbus_call (() => {
+                var dp = args[0];
+                var device = get_device (new ObjectPath (dp));
+                device.AcceptPair ();
+                stdout.printf ("Accepted pairing request for %s\n", dp);
+                return 0;
+            });
+        }
+
+        private int cmd_reject_pair (string[] args) {
+            return checked_dbus_call (() => {
+                var dp = args[0];
+                var device = get_device (new ObjectPath (dp));
+                device.RejectPair ();
+                stdout.printf ("Rejected pairing request for %s\n", dp);
+                return 0;
+            });
+        }
+
+        private int cmd_help (string[] args) {
+            stdout.puts ("xconnectctl - Command line interface for xconnect\n\n");
+            stdout.puts ("Usage:\n");
+            stdout.puts ("  xconnectctl [OPTIONS] <command> [args...]\n\n");
+            stdout.puts ("Device Commands:\n");
+            stdout.puts ("  list-devices                 List all discovered and paired devices\n");
+            stdout.puts ("  show-device <path>           Show detailed info & capabilities of a device\n");
+            stdout.puts ("  show-battery <path>          Show battery level and charging status\n");
+            stdout.puts ("  show-connectivity <path>     Show network type and signal strength\n");
+            stdout.puts ("  allow-device <path>          Allow device connections\n");
+            stdout.puts ("  remove-device <path>         Remove device completely from configuration\n\n");
+            stdout.puts ("Pairing Commands:\n");
+            stdout.puts ("  pair-device <path>           Initiate pairing request to device (displays verification key)\n");
+            stdout.puts ("  accept-pair <path>           Accept an incoming pairing request\n");
+            stdout.puts ("  reject-pair <path>           Reject an incoming pairing request\n\n");
+            stdout.puts ("Action & Share Commands:\n");
+            stdout.puts ("  find-device <path>           Ring phone (Find My Phone)\n");
+            stdout.puts ("  share-url <path> <url>       Open URL on device web browser\n");
+            stdout.puts ("  share-text <path> <text>     Send text snippet to device\n");
+            stdout.puts ("  share-file <path> <filepath> Transfer file to device\n");
+            stdout.puts ("  send-sms <path> <num> <msg>  Send SMS message via phone\n\n");
+            stdout.puts ("Service Commands:\n");
+            stdout.puts ("  start-daemon                 Start xconnect systemd user service\n");
+            stdout.puts ("  stop-daemon                  Stop xconnect systemd user service\n");
+            stdout.puts ("  help                         Show this help message\n\n");
+            stdout.puts ("Options:\n");
+            stdout.puts ("  -d, --debug                  Show debug output\n");
+            stdout.puts ("  -v, --verbose                Be verbose\n");
+            stdout.puts ("  -h, --help                   Show command help\n");
+            stdout.flush ();
+            return 0;
         }
 
         private int cmd_share_url (string[] args) {
@@ -263,7 +363,8 @@ namespace Xconnect {
             return checked_dbus_call (() => {
                 var dp = args[0];
                 var ping_iface = get_ping (new ObjectPath (dp));
-                ping_iface.send_ping ();
+                ping_iface.send_ping ("Ping!");
+                Thread.usleep (500000);
                 stdout.printf ("Ping sent to %s\n", dp);
                 return 0;
             });
@@ -353,6 +454,18 @@ namespace Xconnect {
             });
         }
 
+        private int cmd_show_connectivity (string[] args) {
+            return checked_dbus_call (() => {
+                var conn = get_connectivity (new ObjectPath (args[0]));
+
+                stdout.printf ("Network type: %s\n" +
+                               "Signal strength: %d\n",
+                               conn.cellular_network_type,
+                               conn.cellular_network_strength);
+                return 0;
+            });
+        }
+
         private int cmd_start_daemon (string[] args) {
             try {
                 Process.spawn_command_line_sync (
@@ -408,17 +521,30 @@ namespace Xconnect {
          * @return null or interface
          */
         private T ? get_xconnect_obj_proxy<T>(ObjectPath path) throws IOError {
-            T proxy_out = null;
+            // Try the systemd user bus (dbus-broker) first. The daemon
+            // registers here when started via the systemd user service.
+            // On split-bus setups (Cinnamon + dbus-broker), the session
+            // bus (BusType.SESSION) is a legacy dbus-daemon that would
+            // D-Bus-activate a second daemon if we tried it first.
+            var bus_addr = "unix:path=%s/bus".printf (Environment.get_variable ("XDG_RUNTIME_DIR") ?? "/run/user/1000");
             try {
-                proxy_out = Bus.get_proxy_sync (bus_type,
-                                                "org.xconnect",
-                                                path);
-            } catch (IOError e) {
-                warning ("failed to obtain proxy to xconnect service: %s",
-                         e.message);
-                throw e;
+                var conn = new DBusConnection.for_address_sync (
+                    bus_addr,
+                    DBusConnectionFlags.AUTHENTICATION_CLIENT |
+                    DBusConnectionFlags.MESSAGE_BUS_CONNECTION);
+                return conn.get_proxy_sync ("org.xconnect", path.to_string (),
+                                            DBusProxyFlags.NONE);
+            } catch (Error e) {
+                debug ("systemd user bus proxy failed: %s, trying session bus...", e.message);
             }
-            return proxy_out;
+
+            // Fallback: try the session bus (may auto-activate via D-Bus
+            // service file on systems that don't use systemd).
+            try {
+                return Bus.get_proxy_sync (bus_type, "org.xconnect", path);
+            } catch (IOError e) {
+                throw new IOError.FAILED ("failed to obtain proxy to xconnect service on systemd user bus or session bus: %s".printf (e.message));
+            }
         }
 
         /**
@@ -454,6 +580,10 @@ namespace Xconnect {
          * @return interface or null
          */
         private BatteryIface ? get_battery (ObjectPath path) throws IOError {
+            return get_xconnect_obj_proxy (path);
+        }
+
+        private ConnectivityIface ? get_connectivity (ObjectPath path) throws IOError {
             return get_xconnect_obj_proxy (path);
         }
 

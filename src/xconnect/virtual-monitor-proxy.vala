@@ -14,7 +14,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.VirtualMonitor")]
-class VirtualMonitorHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class VirtualMonitorHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private VirtualMonitorHandler handler = null;

@@ -17,7 +17,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.FindMyPhone")]
-class FindMyPhoneHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class FindMyPhoneHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private FindMyPhoneHandler findmyphone_handler = null;
@@ -40,6 +40,8 @@ class FindMyPhoneHandlerProxy : Object, PacketHandlerInterfaceProxy {
     }
 
     public void find() throws Error {
+        if (this.findmyphone_handler == null)
+            return;
         this.findmyphone_handler.find (this.device);
     }
 

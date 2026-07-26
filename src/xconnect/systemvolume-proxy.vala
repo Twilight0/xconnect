@@ -14,7 +14,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.SystemVolume")]
-class SystemVolumeHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class SystemVolumeHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private SystemVolumeHandler handler = null;

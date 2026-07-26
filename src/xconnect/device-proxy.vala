@@ -302,8 +302,13 @@ class DeviceDBusProxy : Object {
                                       string cap,
                                       PacketHandlerInterfaceProxy handler) throws Error {
 
-        handler.bus_register (conn, this.object_path);
-        this.handlers.@set (cap, handler);
+        try {
+            handler.bus_register (conn, this.object_path);
+            this.handlers.@set (cap, handler);
+            GLib.message ("handler for %s registered at path %s", cap, this.object_path);
+        } catch (Error e) {
+            warning ("failed to register handler for %s at path %s: %s", cap, this.object_path, e.message);
+        }
     }
 
     [DBus (visible = false)]

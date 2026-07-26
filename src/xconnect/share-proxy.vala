@@ -17,7 +17,7 @@
  */
 
 [DBus (name = "org.xconnect.Device.Share")]
-class ShareHandlerProxy : Object, PacketHandlerInterfaceProxy {
+public class ShareHandlerProxy : Object, PacketHandlerInterfaceProxy {
 
     private Device device = null;
     private ShareHandler share_handler = null;

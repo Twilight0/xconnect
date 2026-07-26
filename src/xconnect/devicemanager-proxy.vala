@@ -72,6 +72,10 @@ class DeviceManagerDBusProxy : Object {
         assert (this.bus != null);
 
         this.bus.register_object (DBUS_PATH, this);
+        foreach (var dp in this.devices.values) {
+            dp.bus_register (this.bus);
+            register_capabilities_for_device (dp, dp.device);
+        }
     }
 
     /**
@@ -201,8 +205,32 @@ class DeviceManagerDBusProxy : Object {
 
         info ("register device %s under path %s",
               dev.to_string (), path);
-        device_proxy.bus_register (this.bus);
+        if (this.bus != null) {
+            device_proxy.bus_register (this.bus);
+            register_capabilities_for_device (device_proxy, dev);
+        }
+
         device_added (path);
+    }
+
+    private void register_capabilities_for_device (DeviceDBusProxy dp, Device dev) {
+        if (this.bus == null) return;
+        var core = Core.instance ();
+        foreach (var cap in core.handlers.interfaces) {
+            var iface = core.handlers.get_capability_handler (cap);
+            if (iface != null && !dp.has_handler (cap)) {
+                var h = PacketHandlersProxy.new_device_capability_handler (dev, cap, iface);
+                if (h != null) {
+                    try {
+                        dp.bus_register_handler (this.bus, cap, h);
+                        info ("registered capability D-Bus interface %s for device at path %s",
+                              cap, dp.object_path.to_string ());
+                    } catch (Error e) {
+                        debug ("failed to register D-Bus interface for %s: %s", cap, e.message);
+                    }
+                }
+            }
+        }
     }
 
     private DeviceDBusProxy ? find_proxy_for_device (Device dev) {
@@ -238,10 +266,10 @@ class DeviceManagerDBusProxy : Object {
                                                                     iface);
         if (h != null) {
             try {
-                h.bus_register (this.bus, dp.object_path);
+                dp.bus_register_handler (this.bus, capability, h);
             } catch (Error e) {
                 // Handler may already be registered for a related capability
-                debug ("handler already registered at path %s: %s", dp.object_path, e.message);
+                debug ("handler already registered at path %s: %s", dp.object_path.to_string (), e.message);
             }
         }
     }
