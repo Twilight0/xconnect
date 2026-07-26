@@ -101,6 +101,7 @@ xconnectctl_src = [
   'src/xconnectctl/share-iface.vala',
   'src/xconnectctl/findmyphone-iface.vala',
   'src/xconnectctl/telephony-iface.vala',
+  'src/xconnectctl/ping-iface.vala',
 ]
 executable('xconnectctl', xconnectctl_src,
            dependencies : [glib_dep, gobject_dep,
@@ -158,6 +159,19 @@ install_data('xconnect.conf',
               install_dir: xconnectdatadir,
               install_mode: 'rw-r--r--',
               install_tag: 'data')
+
+icondir = join_paths(get_option('datadir'), 'icons', 'hicolor', 'scalable', 'apps')
+install_data('gui/icons/xconnect.svg',
+             install_dir: icondir,
+             install_mode: 'rw-r--r--')
+
+gui_icondir = join_paths(xconnectdatadir, 'gui', 'icons')
+install_data('gui/icons/xconnect.svg',
+             'gui/icons/xconnect.png',
+             'gui/icons/xconnect-bw.svg',
+             'gui/icons/xconnect-bw.png',
+             install_dir: gui_icondir,
+             install_mode: 'rw-r--r--')
 
 
 # systemd user service

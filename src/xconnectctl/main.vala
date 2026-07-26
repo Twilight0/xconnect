@@ -78,8 +78,16 @@ namespace Xconnect {
 
   send-sms <number> <message>  Send SMS
 
-  start-daemon         Start xconnect daemon via systemd
-  stop-daemon          Stop xconnect daemon via systemd
+  find-device <path>           Ring phone (Find My Phone)
+  ping-device <path>           Send ping notification to device
+  share-url <path> <url>       Open URL on device web browser
+  share-text <path> <text>     Send text snippet to device
+  share-file <path> <filepath> Transfer file to device
+  send-sms <path> <num> <msg>  Send SMS message via phone
+
+  start-daemon                 Start xconnect systemd user service
+  stop-daemon                  Stop xconnect systemd user service
+  help                         Show this help message
 """
                     );
                 opt_context.set_help_enabled (true);
@@ -125,6 +133,9 @@ namespace Xconnect {
                 Command ("allow-device", 1, cl.cmd_allow_device),
                 Command ("remove-device", 1, cl.cmd_remove_device),
                 Command ("find-device", 1, cl.cmd_find_device),
+                Command ("find", 1, cl.cmd_find_device),
+                Command ("ping-device", 1, cl.cmd_ping_device),
+                Command ("ping", 1, cl.cmd_ping_device),
                 Command ("show-device", 1, cl.cmd_show_device),
                 Command ("show-battery", 1, cl.cmd_show_battery),
                 Command ("share-url", 2, cl.cmd_share_url),
@@ -244,6 +255,16 @@ namespace Xconnect {
                 var dp = args[0];
                 var device = get_find_my_phone (new ObjectPath (dp));
                 device.find ();
+                return 0;
+            });
+        }
+
+        private int cmd_ping_device (string[] args) {
+            return checked_dbus_call (() => {
+                var dp = args[0];
+                var ping_iface = get_ping (new ObjectPath (dp));
+                ping_iface.send_ping ();
+                stdout.printf ("Ping sent to %s\n", dp);
                 return 0;
             });
         }
@@ -456,6 +477,10 @@ namespace Xconnect {
          * @return interface or null
          */
         private FindMyPhoneIface ? get_find_my_phone (ObjectPath path) throws IOError {
+            return get_xconnect_obj_proxy (path);
+        }
+
+        private PingIface ? get_ping (ObjectPath path) throws IOError {
             return get_xconnect_obj_proxy (path);
         }
 

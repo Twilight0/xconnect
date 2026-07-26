@@ -76,6 +76,12 @@ class Device : Object {
         get; private set; default = false;
     }
 
+    public bool is_connected {
+        get {
+            return _channel != null && _channel.is_secure;
+        }
+    }
+
     public ArrayList<string> outgoing_capabilities {
         get;
         private set;
@@ -795,9 +801,13 @@ class Device : Object {
     }
 
     public void send (Packet pkt) {
-        // TODO: queue messages
-        if (this._channel != null) {
-            _channel.send.begin (pkt);
+        if (this._channel != null && this.is_active) {
+            _channel.send.begin (pkt, (obj, res) => {
+                _channel.send.end (res);
+                debug ("sent packet %s to %s", pkt.pkt_type, this.device_name);
+            });
+        } else {
+            warning ("cannot send packet %s to %s: channel is null or inactive", pkt.pkt_type, this.device_name);
         }
     }
 }

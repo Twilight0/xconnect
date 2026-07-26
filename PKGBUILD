@@ -69,8 +69,12 @@ package() {
         "$pkgdir/usr/share/icons/hicolor/scalable/apps/xconnect.svg"
     install -Dm644 gui/icons/xconnect.png \
         "$pkgdir/usr/share/icons/hicolor/128x128/apps/xconnect.png"
-    install -Dm644 gui/icons/xconnect-bw.png \
-        "$pkgdir/usr/share/xconnect/gui/icons/xconnect-bw.png"
+    install -Dm644 gui/icons/xconnect.svg \
+        "$pkgdir/usr/share/xconnect/gui/icons/xconnect.svg"
     install -Dm644 gui/icons/xconnect.png \
         "$pkgdir/usr/share/xconnect/gui/icons/xconnect.png"
+    install -Dm644 gui/icons/xconnect-bw.svg \
+        "$pkgdir/usr/share/xconnect/gui/icons/xconnect-bw.svg"
+    install -Dm644 gui/icons/xconnect-bw.png \
+        "$pkgdir/usr/share/xconnect/gui/icons/xconnect-bw.png"
 }

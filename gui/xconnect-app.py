@@ -31,7 +31,8 @@ APP_NAME = "xconnect"
 APP_VERSION = "2.1.0"
 SETTINGS_DIR = os.path.expanduser("~/.config/xconnect")
 SETTINGS_FILE = os.path.join(SETTINGS_DIR, "gui.conf")
-ICON_DIR = "/usr/share/xconnect/gui/icons"
+_local_icon_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+ICON_DIR = _local_icon_dir if os.path.exists(_local_icon_dir) else "/usr/share/xconnect/gui/icons"
 
 
 class DeviceStore:
@@ -253,11 +254,11 @@ class MConnectApp(Gtk.Application):
         self._update_tray_icon()
 
     def _apply_tray_icon(self):
-        """Set tray icon based on user preference."""
+        """Set tray icon based on user preference (SVG preferred)."""
         if self._icon_style == "bw":
-            icon_path = os.path.join(ICON_DIR, "xconnect-bw.png")
+            icon_path = os.path.join(ICON_DIR, "xconnect-bw.svg")
         else:
-            icon_path = os.path.join(ICON_DIR, "xconnect.png")
+            icon_path = os.path.join(ICON_DIR, "xconnect.svg")
 
         if os.path.exists(icon_path):
             self.status_icon.set_icon_name(icon_path)
@@ -438,7 +439,14 @@ class MConnectApp(Gtk.Application):
         win = Gtk.ApplicationWindow(application=self)
         win.set_title("xconnect")
         win.set_default_size(900, 600)
-        win.set_icon_name("xconnect")
+        icon_svg = os.path.join(ICON_DIR, "xconnect.svg")
+        if os.path.exists(icon_svg):
+            try:
+                win.set_icon_from_file(icon_svg)
+            except Exception:
+                win.set_icon_name("xconnect")
+        else:
+            win.set_icon_name("xconnect")
 
         # Header bar
         header = Gtk.HeaderBar()
@@ -1730,8 +1738,18 @@ class MConnectApp(Gtk.Application):
         about.set_margin_bottom(24)
         about.set_valign(Gtk.Align.CENTER)
 
-        about_icon = Gtk.Image.new_from_icon_name(
-            "xconnect", Gtk.IconSize.DIALOG)
+        icon_svg = os.path.join(ICON_DIR, "xconnect.svg")
+        if os.path.exists(icon_svg):
+            try:
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                    icon_svg, 64, 64, True)
+                about_icon = Gtk.Image.new_from_pixbuf(pixbuf)
+            except Exception:
+                about_icon = Gtk.Image.new_from_icon_name(
+                    "xconnect", Gtk.IconSize.DIALOG)
+        else:
+            about_icon = Gtk.Image.new_from_icon_name(
+                "xconnect", Gtk.IconSize.DIALOG)
         about.pack_start(about_icon, False, False, 0)
 
         about_title = Gtk.Label()
@@ -2022,7 +2040,7 @@ class MConnectApp(Gtk.Application):
 
     def _refresh_devices(self):
         if self.dbus.connected:
-            self.dbus._enumerate_devices()
+            self.dbus.refresh()
             self.store.refresh()
             self._rebuild_device_list()
             self._toast("Devices refreshed")

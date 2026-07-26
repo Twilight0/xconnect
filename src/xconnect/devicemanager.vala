@@ -203,7 +203,7 @@ class DeviceManager : GLib.Object {
         var dev = this.devices.@get (unique);
 
         if (dev.is_active) {
-            message ("device already active, updating channel to recover from stale session");
+            message ("incoming device connection for %s, updating active channel", dev.device_name);
         }
 
         if (is_new) {
