@@ -101,7 +101,9 @@ BATTERY_IFACE = """
 PING_IFACE = """
 <node>
   <interface name="org.xconnect.Device.Ping">
-    <method name="SendPing"/>
+    <method name="SendPing">
+      <arg type="s" name="custom_message" direction="in"/>
+    </method>
     <signal name="Ping"/>
   </interface>
 </node>
@@ -635,15 +637,15 @@ class MConnectDBus:
             return net_type, strength
         return None, None
 
-    def ping(self, path):
+    def ping(self, path, message="Ping!"):
         """Send a ping to the device."""
         proxy = self._device_proxies.get(path, {}).get("ping")
         if proxy:
             try:
-                proxy.SendPing()
+                proxy.SendPing("(s)", message)
                 return True
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"Failed to send ping to {path}: {e}")
         return False
 
     def find_device(self, path):

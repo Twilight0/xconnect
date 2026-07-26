@@ -50,8 +50,18 @@ class PingHandler : Object, PacketHandlerInterface {
         ping (dev);
     }
 
-    public void send_ping (Device dev) {
-        var pkt = new Packet (PING, new Json.Object ());
+    public void send_ping (Device dev, string? custom_message = null) {
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("message");
+        if (custom_message != null && custom_message != "") {
+            builder.add_string_value (custom_message);
+        } else {
+            builder.add_string_value ("Ping!");
+        }
+        builder.end_object ();
+
+        var pkt = new Packet (PING, builder.get_root ().get_object ());
         dev.send (pkt);
     }
 

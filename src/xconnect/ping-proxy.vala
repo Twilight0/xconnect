@@ -39,8 +39,8 @@ class PingHandlerProxy : Object, PacketHandlerInterfaceProxy {
         // conn.unregister_object(this);
     }
 
-    public void send_ping() throws Error {
-        this.ping_handler.send_ping (this.device);
+    public void send_ping (string custom_message = "") throws Error {
+        this.ping_handler.send_ping (this.device, custom_message);
     }
 
     private void ping_cb (Device dev) {
