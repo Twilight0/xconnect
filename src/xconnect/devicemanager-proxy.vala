@@ -18,7 +18,7 @@
 using Gee;
 
 [DBus (name = "org.xconnect.DeviceManager")]
-class DeviceManagerDBusProxy : Object {
+public class DeviceManagerDBusProxy : Object {
     private DeviceManager manager;
 
     public string certificate {
@@ -61,8 +61,22 @@ class DeviceManagerDBusProxy : Object {
         this.bus = bus;
         this.devices = new HashMap<string, DeviceDBusProxy>();
 
+        // Register D-Bus proxies for any devices already present in manager
+        foreach (var dev in manager.devices.values) {
+            this.add_device (dev);
+        }
+
         manager.found_new_device.connect ((d) => {
-            this.add_device (d);
+            bool already_registered = false;
+            foreach (var proxy in this.devices.values) {
+                if (proxy.device == d) {
+                    already_registered = true;
+                    break;
+                }
+            }
+            if (!already_registered) {
+                this.add_device (d);
+            }
         });
         manager.device_capability_added.connect (this.add_device_capability);
     }
@@ -154,15 +168,17 @@ class DeviceManagerDBusProxy : Object {
 
         message ("LIST_DEVICES called, %u devices in map", (uint) this.devices.size);
         foreach (var entry in this.devices.entries) {
-            var dev_proxy = entry.value;
-            if (dev_proxy.device.allowed) {
-                message ("  DEVICE PATH: %s (allowed)", entry.key);
-                devices += new ObjectPath (entry.key);
-            } else {
-                message ("  DEVICE PATH: %s (not allowed, skipping)", entry.key);
-            }
+            devices += new ObjectPath (entry.key);
         }
         return devices;
+    }
+
+    public void refresh () throws Error {
+        this.manager.refresh ();
+    }
+
+    public void clear_all_notifications () throws Error {
+        NotificationHandler.instance ().clear_all_notifications ();
     }
 
     /**
@@ -197,7 +213,7 @@ class DeviceManagerDBusProxy : Object {
         Core.instance ().config.set_downloads_dir (directory);
     }
     private void add_device (Device dev) {
-        var path = make_device_path ();
+        var path = make_device_path (dev);
         var device_proxy = new DeviceDBusProxy.for_device_with_path (dev,
                                                                      new ObjectPath (path));
 
@@ -279,12 +295,26 @@ class DeviceManagerDBusProxy : Object {
      *
      * return device path string that can be used as ObjectPath
      */
-    private string make_device_path () {
-        var path = "/org/xconnect/device/%d".printf (this.device_idx);
-
-        // bump device index
-        this.device_idx++;
-
-        return path;
+    private string make_device_path (Device dev) {
+        string clean_id = dev.device_id;
+        if (clean_id == null || clean_id == "") {
+            clean_id = "%d".printf (this.device_idx++);
+        } else {
+            var sb = new StringBuilder ();
+            int len = clean_id.length;
+            for (int i = 0; i < len; i++) {
+                char c = clean_id[i];
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                    sb.append_c (c);
+                } else {
+                    sb.append_c ('_');
+                }
+            }
+            clean_id = sb.str;
+            if (clean_id.length > 8) {
+                clean_id = clean_id.substring (0, 8);
+            }
+        }
+        return "/org/xconnect/device/%s".printf (clean_id);
     }
 }

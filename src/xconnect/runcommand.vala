@@ -76,6 +76,10 @@ class RunRequestCommandHandler : Object, PacketHandlerInterface {
         update_status.connect (dev.send);
     }
 
+    public void request_command_list (Device dev) {
+        send_commands ();
+    }
+
     private void send_commands () {
         var builder = new Json.Builder ();
         builder.begin_object();

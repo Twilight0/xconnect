@@ -95,9 +95,10 @@ namespace Xconn {
             });
 
             discovery.should_broadcast = () => {
-                // If there are active devices, do not broadcast periodically to prevent
-                // mobile devices from repeatedly reconnecting and resetting the active connection.
-                return !manager.has_active_devices ();
+                // Always broadcast periodically even when connected, so the phone can
+                // refresh PC capabilities. The phone handles duplicate identity packets
+                // gracefully without unnecessary reconnections.
+                return true;
             };
 
             try {

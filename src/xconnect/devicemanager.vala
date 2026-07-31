@@ -203,7 +203,8 @@ class DeviceManager : GLib.Object {
         var dev = this.devices.@get (unique);
 
         if (dev.is_active) {
-            message ("incoming device connection for %s, updating active channel", dev.device_name);
+            message ("incoming device connection for %s, already active — replacing old channel", dev.device_name);
+            dev.deactivate ();
         }
 
         if (is_new) {

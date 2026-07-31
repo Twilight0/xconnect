@@ -35,6 +35,7 @@ xconnect_src = [
 	'src/xconnect/devicechannel.vala',
 	'src/xconnect/core.vala',
 	'src/xconnect/clipboard.vala',
+	'src/xconnect/clipboard-proxy.vala',
 	'src/xconnect/packethandlerinterface.vala',
 	'src/xconnect/packethandlerinterface-proxy.vala',
 	'src/xconnect/packethandlers.vala',
@@ -56,11 +57,13 @@ xconnect_src = [
 	'src/xconnect/presenter.vala',
 	'src/xconnect/presenter-proxy.vala',
 	'src/xconnect/screensaver-inhibit.vala',
+	'src/xconnect/screensaver-inhibit-proxy.vala',
 	'src/xconnect/virtual-monitor.vala',
 	'src/xconnect/virtual-monitor-proxy.vala',
 	'src/xconnect/mousepad-proxy.vala',
 	'src/xconnect/mousepad.vala',
 	'src/xconnect/runcommand.vala',
+	'src/xconnect/runcommand-proxy.vala',
 	'src/xconnect/ping.vala',
 	'src/xconnect/ping-proxy.vala',
 	'src/xconnect/config.vala',
@@ -103,10 +106,14 @@ xconnectctl_src = [
   'src/xconnectctl/findmyphone-iface.vala',
   'src/xconnectctl/telephony-iface.vala',
   'src/xconnectctl/ping-iface.vala',
+  'src/xconnectctl/clipboard-iface.vala',
+  'src/xconnectctl/runcommand-iface.vala',
+  'src/xconnectctl/screensaver-iface.vala',
+  'src/xconnectctl/notification-iface.vala',
 ]
 executable('xconnectctl', xconnectctl_src,
            dependencies : [glib_dep, gobject_dep,
-                           gio_dep, gio_unix_dep],
+                           gio_dep, gio_unix_dep, json_glib_dep],
            install: true)
 
 # tests

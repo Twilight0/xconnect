@@ -885,8 +885,13 @@ public class Device : Object {
 
     public void send (Packet pkt) {
         if (this._channel != null && this._channel.is_secure) {
+            GLib.message ("send: sending packet %s directly to %s", pkt.pkt_type, this.device_name);
             _channel.send.begin (pkt);
         } else {
+            GLib.message ("send: queuing packet %s for %s (channel=%s, secure=%s)",
+                   pkt.pkt_type, this.device_name,
+                   (this._channel != null).to_string (),
+                   (this._channel != null && this._channel.is_secure).to_string ());
             _outgoing_queue.add (pkt);
         }
     }
@@ -896,7 +901,9 @@ public class Device : Object {
             return;
         if (this._channel == null || !this._channel.is_secure)
             return;
+        GLib.message ("flush_outgoing_queue: sending %d queued packets", _outgoing_queue.size);
         foreach (var pkt in _outgoing_queue) {
+            GLib.message ("flush_outgoing_queue: sending %s", pkt.pkt_type);
             _channel.send.begin (pkt);
         }
         _outgoing_queue.clear ();

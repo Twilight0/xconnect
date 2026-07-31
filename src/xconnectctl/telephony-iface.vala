@@ -22,6 +22,7 @@ namespace Xconnect {
     public interface TelephonyIface : Object {
 
         public abstract void send_sms (string number,
-                                       string message) throws Error;
+                                        string message) throws Error;
+        public abstract void mute () throws Error;
     }
 }

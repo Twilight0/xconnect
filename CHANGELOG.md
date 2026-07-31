@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.3.0-1] - 2026-07-31
+
+### Added
+- **Persistent Short Device IDs**: D-Bus device object paths use permanent 8-character hex short IDs (`/org/xconnect/device/80eeceab`), remaining persistent across restarts and connection events.
+- **Smart CLI Device Targeting**: `xconnectctl` commands support targeting by Short ID (`80eeceab`), Numeric Index (`0`), Device Name (`Galaxy`), or full D-Bus path (`/org/xconnect/device/80eeceab`).
+- **Notification Dismissal**: Added `xconnectctl dismiss <target> <nid>` / `dismiss-notification` CLI commands and D-Bus `send_cancel()` interface to cancel phone notifications.
+- **Cinnamon Native Inline Reply**: Integrated native inline reply handling with Cinnamon desktop notification applet via `org.freedesktop.Notifications.NotificationReplied` D-Bus signal.
+- **Messenger Reaction Emoji Fallback**: Smart Emoji Sniffer for Messenger (`com.facebook.orca`) blocked `Like` actions, routing custom emojis (**❤️**, **🔥**, **💞**, **👍**) via `RemoteInput` reply to bypass Android OS `CanceledException`.
+- **Pairing Verification Key**: Protocol v8+ SHA-256 (Public DERs + Timestamp) calculation and display in CLI output and GTK modal dialogs.
+
+### Changed
+- Pipe-separated (`|`) action button formatting in `xconnectctl notifications` output.
+- Diagnostic logging cleaned up; debug logging suppressed unless `-d`/`--debug` is active.
+- Consolidated `FEATURES.md`, `FEATURES_LIST.md`, and `TODO.md` into a single master `FEATURES.md` document.
+
 ## [2.2.0-1] - 2026-07-26
 
 ### Added

@@ -135,26 +135,42 @@ The window includes:
 
 ## CLI client
 
+All `xconnectctl` commands support smart device targeting using **Short ID** (`80eeceab`), **Numeric Index** (`0`), **Device Name** (`Galaxy`), or full **D-Bus Path** (`/org/xconnect/device/80eeceab`).
+
 ```bash
-# List devices
+# List discovered & paired devices (displays index, short ID, name, status)
 xconnectctl list-devices
 
-# Show device details
-xconnectctl show-device /org/xconnect/device/0
+# Initiate pairing (displays 8-character verification key)
+xconnectctl pair-device 80eeceab
 
-# Share file/URL/text
-xconnectctl share-file /org/xconnect/device/0 /path/to/file
-xconnectctl share-url /org/xconnect/device/0 https://example.com
-xconnectctl share-text /org/xconnect/device/0 "Hello from desktop"
+# Show device details & capabilities
+xconnectctl show-device Galaxy
 
-# Send SMS
-xconnectctl send-sms /org/xconnect/device/0 "+1234567890" "Message text"
+# Show active notifications (with pipe '|' separated action buttons)
+xconnectctl notifications 0
 
-# Find device (make it ring)
-xconnectctl find-device /org/xconnect/device/0
+# Dismiss / cancel a notification
+xconnectctl dismiss 80eeceab 0
 
-# Show battery
-xconnectctl show-battery /org/xconnect/device/0
+# Interact with notification (trigger action or send inline reply)
+xconnectctl interact 0 0 Like
+xconnectctl interact Galaxy 0 reply "On my way!"
+
+# Share file / URL / text snippet
+xconnectctl share-file 80eeceab /path/to/photo.jpg
+xconnectctl share-url Galaxy "https://example.com"
+xconnectctl share-text 0 "Hello from terminal"
+
+# Send SMS message
+xconnectctl send-sms Galaxy "+1234567890" "Meeting at 5 PM"
+
+# Ring phone (Find My Phone)
+xconnectctl find-device 80eeceab
+
+# Show battery & cellular status
+xconnectctl show-battery 80eeceab
+xconnectctl show-connectivity Galaxy
 ```
 
 ## Configuration

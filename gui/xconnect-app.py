@@ -9,7 +9,17 @@ import os
 import signal
 import subprocess
 import time
+import json
+import re
 from datetime import datetime
+
+_LOG_FILE = os.environ.get("XCONNECT_LOG", "/tmp/xconnect-gui.log")
+
+def log(msg, *args):
+    with open(_LOG_FILE, "a") as f:
+        if args:
+            msg = msg % args
+        f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
 
 # Allow finding dbus_client when installed system-wide
 _share_gui = "/usr/share/xconnect/gui"
@@ -112,6 +122,13 @@ class MConnectApp(Gtk.Application):
         self._update_timers = []
         self._start_hidden = False
         self._icon_style = self._load_setting("icon_style", "color")
+        self._notif_bus = None
+        self._notif_proxy = None
+        self._notif_id = None
+        self._notif_path = None
+        self._mute_dialog = None
+        self._phone_notifs = {}
+        self._device_notifs = {}
 
     def do_activate(self):
         if not self.window:
@@ -123,6 +140,7 @@ class MConnectApp(Gtk.Application):
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
+        log("GUI startup")
         Notify.init(APP_NAME)
 
         # Ensure daemon is running in our D-Bus session
@@ -137,6 +155,7 @@ class MConnectApp(Gtk.Application):
         self.dbus.set_device_added_callback(self._on_device_added)
         self.dbus.set_device_removed_callback(self._on_device_removed)
         self.dbus.set_notification_received_callback(self._on_phone_notification)
+        self.dbus.set_notification_cancelled_callback(self._on_phone_notification_cancelled)
         self.dbus.set_pair_requested_callback(self._on_pair_requested)
         self.dbus.set_call_received_callback(self._on_call_received)
         self.dbus.set_property_changed_callback(self._on_property_changed)
@@ -322,18 +341,59 @@ class MConnectApp(Gtk.Application):
 
     def _on_device_removed(self, path):
         name = self.store.devices.get(path, {}).get("name", "Unknown")
+        log(f"_on_device_removed: path={path} name={name}")
         self.store.remove(path)
         self._update_tray_icon()
         GLib.idle_add(self._rebuild_device_list)
         self.notif_log.add("xconnect", "Device Lost",
                            f"{name} disconnected")
+        self._device_notifs.pop(path, None)
 
-    def _on_phone_notification(self, path, nid, app, title, icon_path):
-        """Handle notification received from phone."""
+    def _on_phone_notification(self, path, nid, app, title, icon_path, actions_json, has_reply, reply_label):
         name = self.store.devices.get(path, {}).get("name", "Phone")
+        log(f"_on_phone_notification: path={path} nid={nid} app={app} title={title}")
         self.notif_log.add(app, title, f"[{name}]")
-        GLib.idle_add(self._show_notification, f"{app}: {title}",
-                      f"From {name}", "phone")
+        GLib.idle_add(self._add_phone_notif_row, path, nid, app, title,
+                       actions_json, has_reply, reply_label)
+
+        actions = []
+        try:
+            phone_actions = json.loads(actions_json) if actions_json else []
+            for action in phone_actions:
+                key = action.get("key", "")
+                label = action.get("title", key)
+                actions.append(key)
+                actions.append(label)
+        except (json.JSONDecodeError, TypeError):
+            phone_actions = []
+            pass
+
+        hints = {}
+        if has_reply:
+            actions.append("reply")
+            actions.append(reply_label or "Reply")
+            hints["inline-reply"] = GLib.Variant("s", "reply")
+            hints["x-canonical-private-inline-reply"] = GLib.Variant("s", "reply")
+
+        try:
+            proxy = self._get_notif_proxy()
+            result = proxy.call_sync(
+                'Notify',
+                GLib.Variant('(susssasa{sv}i)',
+                    ("xconnect", 0, "phone", app, title,
+                     actions, hints, 0)),
+                Gio.DBusCallFlags.NONE, -1, None)
+            desktop_nid = result.unpack()[0]
+            self._phone_notifs[desktop_nid] = {
+                "phone_nid": nid, "path": path, "app": app,
+                "has_reply": has_reply, "phone_actions": phone_actions}
+            log(f"  Notify desktop notification sent, nid={desktop_nid}")
+        except Exception as e:
+            log(f"  phone notify error: {e}")
+
+    def _on_phone_notification_cancelled(self, path, nid):
+        """Handle notification cancelled on the phone."""
+        GLib.idle_add(self._remove_phone_notif_by_nid, path, nid)
 
     def _on_pair_requested(self, path, fingerprint):
         """Handle incoming pairing request signal."""
@@ -374,7 +434,473 @@ class MConnectApp(Gtk.Application):
         """Handle call received signal from phone."""
         name = self.store.devices.get(path, {}).get("name", "Phone")
         self.notif_log.add(summary, info, f"[{name}]")
-        GLib.idle_add(self._show_notification, summary, f"{info} (From {name})", "phone")
+        if summary == "Incoming call":
+            GLib.idle_add(self._show_call_notification, path, summary, info)
+        elif summary == "Missed call":
+            GLib.idle_add(self._dismiss_mute_dialog)
+
+    def _show_call_notification(self, path, summary, info):
+        self._send_raw_dbus_notification(path, summary, info)
+        self._show_mute_dialog(path, info)
+
+    def _get_notif_proxy(self):
+        if self._notif_proxy is None:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            self._notif_proxy = Gio.DBusProxy.new_sync(
+                bus, Gio.DBusProxyFlags.NONE, None,
+                "org.freedesktop.Notifications",
+                "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications", None)
+            self._notif_proxy.connect("g-signal", self._on_notif_signal)
+        return self._notif_proxy
+
+    def _send_raw_dbus_notification(self, path, summary, info):
+        """Show notification with action button via raw D-Bus."""
+        try:
+            proxy = self._get_notif_proxy()
+            result = proxy.call_sync(
+                'Notify',
+                GLib.Variant('(susssasa{sv}i)',
+                    ("xconnect", 0, "phone", summary, info,
+                     ["mute", "Mute Ringtone"], {}, 0)),
+                Gio.DBusCallFlags.NONE, -1, None)
+            self._notif_id = result.unpack()[0]
+            self._notif_path = path
+        except Exception as e:
+            log(f"raw dbus notification failed: {e}")
+
+    def _on_notif_signal(self, proxy, sender, signal_name, params):
+        try:
+            if signal_name == "ActionInvoked":
+                nid, action = params.unpack()
+                log(f"ActionInvoked: nid={nid} action={action}")
+                if nid == getattr(self, '_notif_id', None) and action == "mute":
+                    path = self._notif_path
+                    self._notif_id = None
+                    self._notif_path = None
+                    GLib.idle_add(lambda p=path: (
+                        self.dbus.mute_ringtone(p),
+                        self._dismiss_mute_dialog(),
+                        False)[-1])
+                    return
+                if nid in self._phone_notifs:
+                    info = self._phone_notifs[nid]
+                    log(f"  phone_notif: nid={info['phone_nid']} path={info['path']}")
+                    if action == "reply" and info.get("has_reply"):
+                        # Cinnamon emits BOTH ActionInvoked("reply") AND NotificationReplied
+                        # when the user submits text via the inline reply box.
+                        # We must NOT open the GUI here — doing so would steal focus from
+                        # the inline text box the user was just typing in.
+                        # NotificationReplied (handled below) carries the actual text and
+                        # sends it to the phone. So we simply ignore ActionInvoked "reply".
+                        log(f"  ActionInvoked 'reply' — ignoring, NotificationReplied will carry text")
+                    else:
+                        GLib.idle_add(lambda pnid=info['phone_nid'], p=info['path'], k=action, acts=info.get('phone_actions', []): (
+                            self._send_phone_notification_action(pnid, p, k, acts),
+                            False)[-1])
+            elif signal_name == "NotificationReplied":
+                nid, text = params.unpack()
+                log(f"NotificationReplied: nid={nid} text={text}")
+                if nid in self._phone_notifs:
+                    info = self._phone_notifs[nid]
+                    log(f"  reply for phone_nid={info['phone_nid']}")
+                    GLib.idle_add(lambda pnid=info['phone_nid'], p=info['path'], t=text: (
+                        self.dbus.send_notification_reply(p, pnid, t),
+                        False)[-1])
+        except Exception as e:
+            log(f"notif signal error: {e}")
+
+    def _update_notif_row(self, row, app, title, actions_json, has_reply, reply_label):
+        """Update an existing notification row in-place without disturbing the reply state.
+        If the incoming notification has no app or title (empty), treat it as a dismissal
+        and remove the row to avoid leaving an empty placeholder in the UI.
+        """
+        # Guard: ignore empty updates – remove the row instead of showing blank content
+        if (not app and not title) or (not app.strip() and not title.strip()):
+            log("_update_notif_row: received empty notification, removing row")
+            # Find and remove this row via existing dismissal logic
+            try:
+                self._dismiss_phone_notif_row(row, getattr(row, '_device_path', ''), getattr(row, '_phone_nid', None))
+            except Exception as e:
+                log(f"_update_notif_row: error during dismiss of empty row: {e}")
+            return
+
+        row._app_lbl.set_text(f"[{app}] {title}")
+
+        path = getattr(row, '_device_path', '')
+        nid = row._phone_nid
+        btn_box = getattr(row, '_btn_box', None)
+        if btn_box is None:
+            return
+
+        # Rebuild btn_box: remove all children, add actions + reply btn
+        reply_btn = getattr(row, '_reply_btn', None)
+        for child in list(btn_box.get_children()):
+            btn_box.remove(child)
+
+        try:
+            phone_actions = json.loads(actions_json) if actions_json else []
+            for action in phone_actions:
+                key = action.get("key", "")
+                label = action.get("title", key)
+                btn = Gtk.Button.new_with_label(label)
+                btn.connect("clicked", lambda w, p=path, n=nid, k=key: (
+                    self._send_phone_notification_action(n, p, k),
+                    self.window.present() if self.window else None,
+                    False)[-1])
+                btn.get_style_context().add_class("flat")
+                btn_box.pack_start(btn, False, False, 0)
+        except (json.JSONDecodeError, TypeError):
+            pass
+
+        if reply_btn is not None:
+            btn_box.pack_start(reply_btn, False, False, 0)
+
+        log(f"_update_notif_row: updated row for nid={nid}")
+
+    def _send_inline_reply_impl(self, path, nid, entry, reply_box, reply_btn):
+        text = entry.get_text().strip()
+        if text:
+            log(f"_send_inline_reply_impl: nid={nid} path={path} text={text}")
+            self.dbus.send_notification_reply(path, nid, text)
+            entry.set_text("")
+        reply_box.hide()
+        reply_btn.show()
+
+    def _add_phone_notif_row(self, path, nid, app, title, actions_json, has_reply, reply_label):
+        log(f"_add_phone_notif_row: path={path} nid={nid} selected={self._selected_path}")
+
+        # Guard: ignore notifications that have no visible content
+        if not app and not title:
+            log("_add_phone_notif_row: ignored empty notification (no app or title)")
+            return
+        if not app.strip() and not title.strip():
+            log("_add_phone_notif_row: ignored whitespace‑only notification")
+            return
+
+        # Check if row already exists for this nid — update in-place
+        existing = [r for r in self._device_notifs.get(path, [])
+                    if hasattr(r, '_phone_nid') and r._phone_nid == nid]
+        if existing:
+            row = existing[0]
+            row._device_path = path
+            self._update_notif_row(row, app, title, actions_json, has_reply, reply_label)
+            return
+
+        try:
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            row.set_margin_start(8)
+            row.set_margin_end(8)
+            row.set_margin_top(6)
+            row.set_margin_bottom(6)
+            row.set_size_request(-1, 48)
+
+            top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            app_lbl = Gtk.Label(label=f"[{app}] {title}")
+            app_lbl.set_xalign(0)
+            app_lbl.set_line_wrap(True)
+            app_lbl.set_max_width_chars(60)
+            top.pack_start(app_lbl, True, True, 0)
+            row._app_lbl = app_lbl
+
+            dismiss_btn = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+            dismiss_btn.set_tooltip_text("Dismiss on phone")
+            dismiss_btn.get_style_context().add_class("flat")
+            dismiss_btn.connect("clicked", lambda w, p=path, n=nid: (
+                self._dismiss_phone_notif_row(row, p, n),
+                False)[-1])
+            top.pack_end(dismiss_btn, False, False, 0)
+
+            row.pack_start(top, False, False, 0)
+
+            btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            btn_box.set_margin_top(4)
+            btn_box.set_halign(Gtk.Align.START)
+
+            try:
+                phone_actions = json.loads(actions_json) if actions_json else []
+                for action in phone_actions:
+                    key = action.get("key", "")
+                    label = action.get("title", key)
+                    btn = Gtk.Button.new_with_label(label)
+                    btn.connect("clicked", lambda w, p=path, n=nid, k=key: (
+                        self._send_phone_notification_action(n, p, k),
+                        self.window.present() if self.window else None,
+                        False)[-1])
+                    btn.get_style_context().add_class("flat")
+                    btn_box.pack_start(btn, False, False, 0)
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+            row._btn_box = btn_box
+            reply_box = None
+
+            if has_reply:
+                reply_btn = Gtk.Button.new_with_label(reply_label or "Reply")
+                reply_btn.get_style_context().add_class("flat")
+                btn_box.pack_start(reply_btn, False, False, 0)
+
+                reply_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                reply_entry = Gtk.Entry()
+                reply_entry.set_hexpand(True)
+                reply_entry.set_placeholder_text("Type your reply...")
+                reply_send = Gtk.Button.new_with_label("Send")
+                reply_send.get_style_context().add_class("suggested-action")
+                reply_cancel = Gtk.Button.new_with_label("Cancel")
+                reply_box.pack_start(reply_entry, True, True, 0)
+                reply_box.pack_start(reply_send, False, False, 0)
+                reply_box.pack_start(reply_cancel, False, False, 0)
+                reply_box.set_no_show_all(True)
+                reply_box.hide()
+
+                reply_btn.connect("clicked", lambda w, rb=reply_box, rbtn=reply_btn, re=reply_entry: (
+                    rbtn.hide(),
+                    rb.set_no_show_all(False),
+                    rb.show_all(),
+                    re.grab_focus()))
+
+                reply_entry.connect("activate", lambda w, rb=reply_box, rbtn=reply_btn, re=reply_entry, p=path, n=nid: (
+                    self._send_inline_reply_impl(p, n, re, rb, rbtn)))
+
+                reply_send.connect("clicked", lambda w, rb=reply_box, rbtn=reply_btn, re=reply_entry, p=path, n=nid: (
+                    self._send_inline_reply_impl(p, n, re, rb, rbtn)))
+
+                reply_cancel.connect("clicked", lambda w, rb=reply_box, rbtn=reply_btn, re=reply_entry: (
+                    rb.hide(),
+                    rbtn.show(),
+                    re.set_text("")))
+
+                row._reply_box = reply_box
+                row._reply_btn = reply_btn
+
+            if reply_box:
+                row.pack_start(reply_box, False, False, 0)
+
+            if btn_box.get_children():
+                row.pack_start(btn_box, False, False, 0)
+
+            row.show_all()
+
+            row._phone_nid = nid
+            row._device_path = path
+
+            # Store per-device
+            if path not in self._device_notifs:
+                self._device_notifs[path] = []
+            self._device_notifs[path].append(row)
+
+            # Only show if this device is currently selected
+            if path == self._selected_path:
+                self.device_notif_list.prepend(row)
+                log(f"_add_phone_notif_row: prepended row to listbox")
+
+        except Exception as e:
+            log(f"_add_phone_notif_row: ERROR: {e}")
+            import traceback
+            log(traceback.format_exc())
+    def _dismiss_phone_notif_row(self, row, path, nid):
+        """Dismiss a notification on both the phone and the GUI.
+
+        This method now safely removes the UI row from the ListBox (if present),
+        destroys the widget to free resources, updates internal per‑device
+        tracking structures, and finally tells the daemon to cancel the
+        notification on the phone.
+        """
+        # Remove from UI listbox – account for ListBoxRow wrapper
+        try:
+            parent = row.get_parent()
+            # If the parent is a ListBoxRow, remove that instead of the raw box
+            if isinstance(parent, Gtk.ListBoxRow):
+                self.device_notif_list.remove(parent)
+            elif parent is self.device_notif_list:
+                self.device_notif_list.remove(row)
+            else:
+                # Fallback: iterate over children to find matching ListBoxRow
+                for child in self.device_notif_list.get_children():
+                    if child is row or child is parent:
+                        self.device_notif_list.remove(child)
+                        break
+        except Exception as e:
+            log(f"_dismiss_phone_notif_row: UI removal error: {e}")
+        # Destroy the inner widget (Box) to free resources
+        try:
+            row.destroy()
+        except Exception:
+            pass
+        # Clean up internal tracking list for this device
+        rows = self._device_notifs.get(path, [])
+        if row in rows:
+            rows.remove(row)
+        # Notify the daemon to cancel the notification on the phone side
+        try:
+            self.dbus.send_cancel_notification(path, nid)
+        except Exception as e:
+            log(f"_dismiss_phone_notif_row: cancel RPC failed: {e}")
+
+
+    def _remove_phone_notif_by_nid(self, path, nid):
+        """Find and remove a notification row by phone notification ID."""
+        rows = list(self._device_notifs.get(path, []))
+        for row in rows:
+            if hasattr(row, '_phone_nid') and row._phone_nid == nid:
+                # Safely remove UI row if present
+                try:
+                    parent = row.get_parent()
+                    if isinstance(parent, Gtk.ListBoxRow):
+                        self.device_notif_list.remove(parent)
+                    elif parent is self.device_notif_list:
+                        self.device_notif_list.remove(row)
+                    else:
+                        # Fallback: search children
+                        for child in self.device_notif_list.get_children():
+                            if child is row or child is parent:
+                                self.device_notif_list.remove(child)
+                                break
+                except Exception as e:
+                    log(f"_remove_phone_notif_by_nid: safe remove failed: {e}")
+                # Also destroy the inner widget to avoid leftovers
+                try:
+                    row.destroy()
+                except Exception:
+                    pass
+                # Remove from internal tracking list
+                if path in self._device_notifs and row in self._device_notifs[path]:
+                    self._device_notifs[path].remove(row)
+                break
+
+    def _clear_device_notifs(self):
+        for child in self.device_notif_list.get_children():
+            self.device_notif_list.remove(child)
+        if self._selected_path:
+            self._device_notifs[self._selected_path] = []
+            self.dbus.clear_notifications(self._selected_path)
+            log(f"_clear_device_notifs: called daemon ClearNotifications for {self._selected_path}")
+
+    def _extract_emoji(self, text):
+        if not text:
+            return None
+        emoji_pattern = re.compile(
+            "[\U0001F600-\U0001F64F"
+            "\U0001F300-\U0001F5FF"
+            "\U0001F680-\U0001F6FF"
+            "\U0001F1E0-\U0001F1FF"
+            "\U00002702-\U000027B0"
+            "\U000024C2-\U0001F251"
+            "\U0001F900-\U0001F9FF"
+            "\U0001FA70-\U0001FAFF"
+            "\U00002600-\U000026FF"
+            "]+", flags=re.UNICODE)
+        matches = emoji_pattern.findall(text)
+        return matches[-1] if matches else None
+
+    def _send_phone_notification_action(self, phone_nid, path, key, phone_actions=None):
+        log(f"_send_phone_notification_action: nid={phone_nid}, path={path}, key={key}")
+        result = self.dbus.send_notification_action(path, phone_nid, key)
+        if not result:
+            log(f"  FAILED to send notification action (no proxy?)")
+        else:
+            log(f"  SendAction succeeded for key={key}")
+            if phone_actions and not key.isdigit():
+                for idx, act in enumerate(phone_actions):
+                    if isinstance(act, dict) and (act.get("key") == key or act.get("title") == key):
+                        idx_str = str(idx)
+                        log(f"  Sending action index alias idx={idx_str} for key={key}")
+                        self.dbus.send_notification_action(path, phone_nid, idx_str)
+                        break
+
+    def _show_phone_reply_dialog(self, phone_nid, path, app_name):
+        log(f"_show_phone_reply_dialog: nid={phone_nid} path={path} app={app_name} window={self.window is not None} visible={self.window.get_visible() if self.window else False}")
+        self._reply_nid = phone_nid
+        self._reply_path = path
+        if self.window and self.window.get_visible():
+            # Show inline reply bar in device detail page
+            self.content_stack.set_visible_child_name("device")
+            self.reply_label.set_text(f"Reply to {app_name}:")
+            self.reply_entry.set_text("")
+            self.reply_bar.set_no_show_all(False)
+            self.reply_bar.show_all()
+            self.reply_entry.grab_focus()
+            self.window.present()
+        else:
+            # Fallback: GTK input dialog
+            dialog = Gtk.Dialog(
+                title=f"Reply to {app_name}",
+                transient_for=self.window,
+                flags=Gtk.DialogFlags.MODAL
+            )
+            dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Send", Gtk.ResponseType.OK)
+            dialog.set_default_response(Gtk.ResponseType.OK)
+            box = dialog.get_content_area()
+            entry = Gtk.Entry()
+            entry.set_hexpand(True)
+            entry.set_placeholder_text("Type your reply...")
+            entry.connect("activate", lambda w: dialog.response(Gtk.ResponseType.OK))
+            box.pack_start(entry, False, False, 0)
+            box.set_margin_start(12)
+            box.set_margin_end(12)
+            box.set_margin_top(12)
+            box.set_margin_bottom(12)
+            box.show_all()
+            response = dialog.run()
+            text = entry.get_text().strip()
+            dialog.destroy()
+            if response == Gtk.ResponseType.OK and text:
+                self.dbus.send_notification_reply(path, phone_nid, text)
+
+    def _send_reply(self):
+        text = self.reply_entry.get_text().strip()
+        if text and self._reply_nid is not None and self._reply_path is not None:
+            log(f"_send_reply: nid={self._reply_nid}, path={self._reply_path}, text={text}")
+            result = self.dbus.send_notification_reply(self._reply_path, self._reply_nid, text)
+            if not result:
+                log(f"  FAILED to send reply (no proxy?)")
+            else:
+                log(f"  SendReply succeeded")
+        self._hide_reply_bar()
+
+    def _hide_reply_bar(self):
+        self.reply_bar.hide()
+        self._reply_nid = None
+        self._reply_path = None
+
+    def _show_mute_dialog(self, path, info):
+        existing = getattr(self, '_mute_dialog', None)
+        if existing:
+            try:
+                existing.destroy()
+            except Exception:
+                pass
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window if self.window and self.window.get_visible() else None,
+            modal=True, destroy_with_parent=False,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text="Incoming call",
+        )
+        dialog.format_secondary_text(info)
+        mute_btn = dialog.add_button("Mute Ringtone", 1)
+        mute_btn.get_style_context().add_class("destructive-action")
+        dialog.add_button("Dismiss", 0)
+        dialog.set_default_response(0)
+        dialog.connect("response", self._on_mute_response, path)
+        GLib.timeout_add_seconds(30, lambda: (dialog.destroy(), False)[1] if dialog else False)
+        dialog.show_all()
+        self._mute_dialog = dialog
+
+    def _dismiss_mute_dialog(self):
+        dlg = getattr(self, '_mute_dialog', None)
+        if dlg:
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+        self._mute_dialog = None
+
+    def _on_mute_response(self, dialog, response, path):
+        if response == 1:
+            self.dbus.mute_ringtone(path)
+        dialog.destroy()
+        self._mute_dialog = None
 
     def _on_property_changed(self, path, props):
         """Handle D-Bus property changes on a device."""
@@ -430,6 +956,7 @@ class MConnectApp(Gtk.Application):
             if net_type is not None:
                 self.store.update(path, "net_type", net_type)
                 self.store.update(path, "net_strength", strength)
+        log(f"_refresh_all_device_status: scheduling _update_device_detail, _selected_path={self._selected_path}")
         GLib.idle_add(self._update_device_detail)
         return True  # keep timer
 
@@ -718,8 +1245,34 @@ class MConnectApp(Gtk.Application):
     def _on_device_selected(self, listbox, row):
         if row:
             self._selected_path = row._device_path
+            for lstbox_row in self.device_notif_list.get_children():
+                content = lstbox_row.get_child()
+                if content and content.get_parent() is lstbox_row:
+                    lstbox_row.remove(content)
+                self.device_notif_list.remove(lstbox_row)
             self._update_device_detail()
+            self._load_stored_notifications(row._device_path)
             self.content_stack.set_visible_child_name("device")
+
+    def _load_stored_notifications(self, path):
+        """Query daemon for stored notifications and populate any missing rows."""
+        stored_json = self.dbus.get_notifications(path)
+        try:
+            stored = json.loads(stored_json)
+            existing_nids = [r._phone_nid for r in self._device_notifs.get(path, [])
+                             if hasattr(r, '_phone_nid')]
+            for n in stored:
+                nid = n.get("id", "")
+                app = n.get("app", "")
+                title = n.get("title", "")
+                actions_json = n.get("actions", "[]")
+                has_reply = n.get("has_reply", False)
+                reply_label = n.get("reply_label", "")
+                if nid not in existing_nids:
+                    self._add_phone_notif_row(path, nid, app, title,
+                                              actions_json, has_reply, reply_label)
+        except (json.JSONDecodeError, Exception) as e:
+            log(f"failed to parse stored notifications: {e}")
 
     def _select_first_device(self):
         row = self.device_listbox.get_row_at_index(0)
@@ -860,11 +1413,17 @@ class MConnectApp(Gtk.Application):
         # Separator
         self.detail_box.pack_start(Gtk.Separator(), False, False, 0)
 
-        # Notification echo area
+        # Notification echo area header with clear button
+        notif_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         notif_label = Gtk.Label(label="Recent Notifications from Device")
         notif_label.set_xalign(0)
         notif_label.get_style_context().add_class("dim-label")
-        self.detail_box.pack_start(notif_label, False, False, 0)
+        notif_header.pack_start(notif_label, True, True, 0)
+        clear_all_btn = Gtk.Button.new_with_label("Clear All")
+        clear_all_btn.connect("clicked", lambda w: self._clear_device_notifs())
+        clear_all_btn.get_style_context().add_class("flat")
+        notif_header.pack_end(clear_all_btn, False, False, 0)
+        self.detail_box.pack_start(notif_header, False, False, 0)
 
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -874,7 +1433,34 @@ class MConnectApp(Gtk.Application):
         sw.add(self.device_notif_list)
         self.detail_box.pack_start(sw, True, True, 0)
 
+        # Inline reply bar (initially hidden)
+        self.reply_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.reply_bar.set_margin_top(8)
+        self.reply_bar.set_margin_bottom(8)
+        self.reply_label = Gtk.Label(label="")
+        self.reply_label.set_xalign(0)
+        self.reply_entry = Gtk.Entry()
+        self.reply_entry.set_hexpand(True)
+        self.reply_entry.connect("activate", lambda w: self._send_reply())
+        self.reply_send_btn = Gtk.Button.new_from_icon_name(
+            "mail-send-symbolic", Gtk.IconSize.BUTTON)
+        self.reply_send_btn.set_tooltip_text("Send")
+        self.reply_send_btn.connect("clicked", lambda w: self._send_reply())
+        self.reply_cancel_btn = Gtk.Button.new_from_icon_name(
+            "window-close-symbolic", Gtk.IconSize.BUTTON)
+        self.reply_cancel_btn.set_tooltip_text("Cancel")
+        self.reply_cancel_btn.connect("clicked", lambda w: self._hide_reply_bar())
+        self.reply_bar.pack_start(self.reply_label, False, False, 0)
+        self.reply_bar.pack_start(self.reply_entry, True, True, 0)
+        self.reply_bar.pack_start(self.reply_send_btn, False, False, 0)
+        self.reply_bar.pack_start(self.reply_cancel_btn, False, False, 0)
+        self.reply_bar.set_no_show_all(True)
+        self._reply_nid = None
+        self._reply_path = None
+        self.detail_box.pack_start(self.reply_bar, False, False, 0)
+
         self.detail_box.show_all()
+        self.reply_bar.hide()
         return self.detail_box
 
     def _build_info_card(self, icon_name, title, value):
@@ -955,18 +1541,47 @@ class MConnectApp(Gtk.Application):
         # Connectivity
         net_type = info.get("net_type")
         strength = info.get("net_strength")
-        if net_type:
-            self.conn_card._value_label.set_markup(
-                f'<span size="large" weight="bold">{net_type} {strength}%</span>')
+        if is_active:
+            if net_type and strength is not None:
+                self.conn_card._value_label.set_markup(
+                    f'<span size="large" weight="bold">{net_type} {strength}%</span>')
+            elif net_type:
+                self.conn_card._value_label.set_markup(
+                    f'<span size="large" weight="bold">{net_type}</span>')
+            else:
+                self.conn_card._value_label.set_markup(
+                    '<span size="large" color="#9e9e9e">Unknown</span>')
         else:
             self.conn_card._value_label.set_markup(
                 '<span size="large" color="#9e9e9e">N/A</span>')
 
         # Update action buttons sensitivity, icons, and labels dynamically
         if hasattr(self, "action_buttons"):
+            in_caps = info.get("incoming_capabilities", [])
+            cap_map = {
+                "ping": "kdeconnect.ping",
+                "find": "kdeconnect.findmyphone.request",
+                "send_file": "kdeconnect.share.request",
+                "send_url": "kdeconnect.share.request",
+                "send_text": "kdeconnect.share.request",
+                "send_sms": "kdeconnect.sms.request",
+                "lock": "kdeconnect.lock.request",
+            }
             for key, btn in self.action_buttons.items():
                 if key in ["ping", "find", "send_file", "send_url", "send_text", "send_sms", "lock"]:
-                    btn.set_sensitive(is_active and is_paired)
+                    cap = cap_map.get(key)
+                    supported = False
+                    if cap:
+                        base_cap = cap.replace(".request", "")
+                        supported = (cap in in_caps) or (base_cap in in_caps)
+                    if not in_caps:
+                        supported = True
+                    
+                    btn.set_sensitive(is_active and is_paired and supported)
+                    if not supported:
+                        btn.set_tooltip_text("This capability is disabled or not supported by the device.")
+                    else:
+                        btn.set_tooltip_text(None)
                 elif key == "pair_unpair":
                     if is_paired:
                         btn.set_label("Unpair")
@@ -980,6 +1595,20 @@ class MConnectApp(Gtk.Application):
                         btn.set_sensitive(is_active)  # Can only pair when active
                 elif key == "remove":
                     btn.set_sensitive(True)
+
+        # Populate notification list — only re-add rows, don't rebuild
+        re_added = False
+        notif_count = len(self._device_notifs.get(path, []))
+        for row in self._device_notifs.get(path, []):
+            parent = row.get_parent()
+            if parent is None:
+                self.device_notif_list.prepend(row)
+                re_added = True
+        if re_added:
+            self.device_notif_list.show_all()
+            self.device_notif_list.show_all()
+        if notif_count > 0:
+            log(f"_update_device_detail: notif_count={notif_count} re_added={re_added}")
 
     # ── Notification Page ────────────────────────────────────────────
 
@@ -1058,10 +1687,19 @@ class MConnectApp(Gtk.Application):
 
         box.pack_start(vbox, True, True, 0)
 
+        dismiss_btn = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+        dismiss_btn.set_tooltip_text("Dismiss")
+        dismiss_btn.get_style_context().add_class("flat")
+        dismiss_btn.connect("clicked", lambda w: self._dismiss_notif_row(row))
+        box.pack_end(dismiss_btn, False, False, 0)
+
         row = Gtk.ListBoxRow()
         row.add(box)
         self.notif_listbox.prepend(row)
         self.notif_listbox.show_all()
+
+    def _dismiss_notif_row(self, row):
+        self.notif_listbox.remove(row)
 
     def _clear_notifications(self):
         self.notif_log.clear()

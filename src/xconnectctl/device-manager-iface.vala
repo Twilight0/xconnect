@@ -26,5 +26,6 @@ namespace Xconnect {
         public abstract void AllowDevice (string path) throws Error;
         public abstract void DisallowDevice (string path) throws Error;
         public abstract void RemoveDevice (string path) throws Error;
+        public abstract void ClearAllNotifications () throws Error;
     }
 }

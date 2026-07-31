@@ -73,6 +73,12 @@ Available commands:
   show-device <path>           Show detailed info & capabilities of a device
   show-battery <path>          Show battery level and charging status
   show-connectivity <path>     Show network type and signal strength
+  notifications <path>         Show stored notifications for device
+  dismiss <path> <nid>         Dismiss/cancel notification (alias: dismiss-notification)
+  interact <path> <nid> <action> [input]   Send action/reply to notification
+  clear-notifications <path>   Clear stored notifications for device
+  clear-all-notifications      Clear all stored notifications
+
   allow-device <path>          Allow device connections
   remove-device <path>         Remove device completely from configuration
 
@@ -86,6 +92,7 @@ Available commands:
   share-text <path> <text>     Send text snippet to device
   share-file <path> <filepath> Transfer file to device
   send-sms <path> <num> <msg>  Send SMS message via phone
+  clipboard <path> <text>     Send text to device clipboard
 
   start-daemon                 Start xconnect systemd user service
   stop-daemon                  Stop xconnect systemd user service
@@ -145,6 +152,11 @@ Available commands:
                 Command ("reject", 1, cl.cmd_reject_pair),
                 Command ("find-device", 1, cl.cmd_find_device),
                 Command ("find", 1, cl.cmd_find_device),
+                Command ("notifications", 1, cl.cmd_show_notifications),
+                Command ("show-notifications", 1, cl.cmd_show_notifications),
+                Command ("dismiss-notification", 2, cl.cmd_dismiss_notification),
+                Command ("dismiss", 2, cl.cmd_dismiss_notification),
+                Command ("interact", -3, cl.cmd_interact),
                 Command ("ping-device", 1, cl.cmd_ping_device),
                 Command ("ping", 1, cl.cmd_ping_device),
                 Command ("show-device", 1, cl.cmd_show_device),
@@ -157,6 +169,12 @@ Available commands:
                 Command ("share-text", 2, cl.cmd_share_text),
                 Command ("share-file", 2, cl.cmd_share_file),
                 Command ("send-sms", 3, cl.cmd_send_sms),
+                Command ("mute-ringtone", 1, cl.cmd_mute_ringtone),
+                Command ("mute", 1, cl.cmd_mute_ringtone),
+                Command ("clipboard", 2, cl.cmd_clipboard),
+                Command ("clear-notifications", 1, cl.cmd_clear_notifications),
+                Command ("clear-all-notifications", 0, cl.cmd_clear_all_notifications),
+                Command ("clear-all", 0, cl.cmd_clear_all_notifications),
                 Command ("start-daemon", 0, cl.cmd_start_daemon),
                 Command ("stop-daemon", 0, cl.cmd_stop_daemon),
                 Command ("help", 0, cl.cmd_help),
@@ -190,7 +208,9 @@ Available commands:
                     debug ("found match for %s, args expect: %zd, have: %zd",
                            command, cmden.arg_count, command_args.length);
 
-                    if (command_args.length != cmden.arg_count) {
+                    // negative arg_count means "at least N" (e.g. -3 means 3+)
+                    if ((cmden.arg_count >= 0 && command_args.length != cmden.arg_count) ||
+                        (cmden.arg_count < 0 && command_args.length < -cmden.arg_count)) {
                         stderr.printf ("Incorrect number of arguments " +
                                        "for command %s, see --help\n",
                                        command);
@@ -198,7 +218,6 @@ Available commands:
                     }
 
                     debug ("running callback");
-                    debug("TEST");
                     return cmden.clbk (command_args);
                 }
             }
@@ -218,8 +237,9 @@ Available commands:
                         var dp = get_device (path);
                         var status = dp.is_paired ? "Paired" : "Unpaired (Available for pairing)";
                         var active = dp.is_connected ? "Connected" : "Offline";
-                        return "%s [%s] (%s, %s) - Address: %s".printf (
-                            dp.name, dp.device_type, status, active, dp.address);
+                        string short_id = dp.id != null && dp.id.length > 8 ? dp.id.substring (0, 8) : dp.id;
+                        return "%s [%s] (%s, %s) - Short ID: %s - Address: %s".printf (
+                            dp.name, dp.device_type, status, active, short_id, dp.address);
                     } catch (IOError e) {
                         warning ("error occurred: %s", e.message);
                         return "(error)";
@@ -240,20 +260,20 @@ Available commands:
 
         private int cmd_allow_device (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
+                var opath = resolve_device_path (args[0]);
                 var manager = get_manager ();
-                debug ("allow device device %s", dp);
-                manager.AllowDevice (new ObjectPath (dp));
+                debug ("allow device %s", opath.to_string ());
+                manager.AllowDevice (opath);
                 return 0;
             });
         }
 
         private int cmd_remove_device (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
+                var opath = resolve_device_path (args[0]);
                 var manager = get_manager ();
-                debug ("remove device %s", dp);
-                manager.RemoveDevice (new ObjectPath (dp));
+                debug ("remove device %s", opath.to_string ());
+                manager.RemoveDevice (opath);
                 stdout.printf ("Device removed\n");
                 return 0;
             });
@@ -261,18 +281,18 @@ Available commands:
 
         private int cmd_pair_device (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
-                var device = get_device (new ObjectPath (dp));
+                var opath = resolve_device_path (args[0]);
+                var device = get_device (opath);
                 device.Pair ();
                 try {
                     var vkey = device.GetVerificationKey ();
                     if (vkey != null && vkey.length > 0) {
-                        stdout.printf ("Pairing request sent to %s (Verification key: %s)\n", dp, vkey);
+                        stdout.printf ("Pairing request sent to %s (Verification key: %s)\n", opath.to_string (), vkey);
                     } else {
-                        stdout.printf ("Pairing request sent to %s\n", dp);
+                        stdout.printf ("Pairing request sent to %s\n", opath.to_string ());
                     }
                 } catch (Error e) {
-                    stdout.printf ("Pairing request sent to %s\n", dp);
+                    stdout.printf ("Pairing request sent to %s\n", opath.to_string ());
                 }
                 return 0;
             });
@@ -280,20 +300,20 @@ Available commands:
 
         private int cmd_accept_pair (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
-                var device = get_device (new ObjectPath (dp));
+                var opath = resolve_device_path (args[0]);
+                var device = get_device (opath);
                 device.AcceptPair ();
-                stdout.printf ("Accepted pairing request for %s\n", dp);
+                stdout.printf ("Accepted pairing request for %s\n", opath.to_string ());
                 return 0;
             });
         }
 
         private int cmd_reject_pair (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
-                var device = get_device (new ObjectPath (dp));
+                var opath = resolve_device_path (args[0]);
+                var device = get_device (opath);
                 device.RejectPair ();
-                stdout.printf ("Rejected pairing request for %s\n", dp);
+                stdout.printf ("Rejected pairing request for %s\n", opath.to_string ());
                 return 0;
             });
         }
@@ -307,18 +327,12 @@ Available commands:
             stdout.puts ("  show-device <path>           Show detailed info & capabilities of a device\n");
             stdout.puts ("  show-battery <path>          Show battery level and charging status\n");
             stdout.puts ("  show-connectivity <path>     Show network type and signal strength\n");
-            stdout.puts ("  allow-device <path>          Allow device connections\n");
-            stdout.puts ("  remove-device <path>         Remove device completely from configuration\n\n");
-            stdout.puts ("Pairing Commands:\n");
-            stdout.puts ("  pair-device <path>           Initiate pairing request to device (displays verification key)\n");
-            stdout.puts ("  accept-pair <path>           Accept an incoming pairing request\n");
-            stdout.puts ("  reject-pair <path>           Reject an incoming pairing request\n\n");
-            stdout.puts ("Action & Share Commands:\n");
-            stdout.puts ("  find-device <path>           Ring phone (Find My Phone)\n");
-            stdout.puts ("  share-url <path> <url>       Open URL on device web browser\n");
-            stdout.puts ("  share-text <path> <text>     Send text snippet to device\n");
-            stdout.puts ("  share-file <path> <filepath> Transfer file to device\n");
-            stdout.puts ("  send-sms <path> <num> <msg>  Send SMS message via phone\n\n");
+            stdout.puts ("Notification Commands:\n");
+            stdout.puts ("  notifications <path>         Show active notifications for device\n");
+            stdout.puts ("  dismiss <path> <nid>         Dismiss/cancel notification (alias: dismiss-notification)\n");
+            stdout.puts ("  interact <path> <nid> <action> [input]  Send action or reply to notification\n");
+            stdout.puts ("  clear-notifications <path>   Clear stored notifications for a device\n");
+            stdout.puts ("  clear-all-notifications      Clear all stored notifications from all devices\n\n");
             stdout.puts ("Service Commands:\n");
             stdout.puts ("  start-daemon                 Start xconnect systemd user service\n");
             stdout.puts ("  stop-daemon                  Stop xconnect systemd user service\n");
@@ -333,8 +347,8 @@ Available commands:
 
         private int cmd_share_url (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
-                var share = get_share (new ObjectPath (dp));
+                var opath = resolve_device_path (args[0]);
+                var share = get_share (opath);
                 share.share_url (args[1]);
                 return 0;
             });
@@ -342,18 +356,17 @@ Available commands:
 
         private int cmd_share_text (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
-                var share = get_share (new ObjectPath (dp));
+                var opath = resolve_device_path (args[0]);
+                var share = get_share (opath);
                 share.share_text (args[1]);
                 return 0;
             });
         }
 
-
         private int cmd_find_device (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
-                var device = get_find_my_phone (new ObjectPath (dp));
+                var opath = resolve_device_path (args[0]);
+                var device = get_find_my_phone (opath);
                 device.find ();
                 return 0;
             });
@@ -361,19 +374,19 @@ Available commands:
 
         private int cmd_ping_device (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
-                var ping_iface = get_ping (new ObjectPath (dp));
+                var opath = resolve_device_path (args[0]);
+                var ping_iface = get_ping (opath);
                 ping_iface.send_ping ("Ping!");
                 Thread.usleep (500000);
-                stdout.printf ("Ping sent to %s\n", dp);
+                stdout.printf ("Ping sent to %s\n", opath.to_string ());
                 return 0;
             });
         }
 
         private int cmd_share_file (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
-                var share = get_share (new ObjectPath (dp));
+                var opath = resolve_device_path (args[0]);
+                var share = get_share (opath);
                 var file = File.new_for_path (args[1]);
                 var path = file.get_path ();
                 debug ("share path: %s", path);
@@ -384,11 +397,31 @@ Available commands:
 
         private int cmd_send_sms (string[] args) {
             return checked_dbus_call (() => {
-                var dp = args[0];
+                var opath = resolve_device_path (args[0]);
                 var number = args[1];
                 var message = args[2];
-                var telephony = get_telephony (new ObjectPath (dp));
+                var telephony = get_telephony (opath);
                 telephony.send_sms (number, message);
+                return 0;
+            });
+        }
+
+        private int cmd_mute_ringtone (string[] args) {
+            return checked_dbus_call (() => {
+                var opath = resolve_device_path (args[0]);
+                var telephony = get_telephony (opath);
+                telephony.mute ();
+                stdout.printf ("Mute sent to %s\n", opath.to_string ());
+                return 0;
+            });
+        }
+
+        private int cmd_clipboard (string[] args) {
+            return checked_dbus_call (() => {
+                var opath = resolve_device_path (args[0]);
+                var clipboard = get_clipboard (opath);
+                clipboard.send_clipboard_text (args[1]);
+                stdout.printf ("Clipboard text sent to %s\n", opath.to_string ());
                 return 0;
             });
         }
@@ -411,40 +444,37 @@ Available commands:
 
         private int cmd_show_device (string[] args) {
             return checked_dbus_call (() => {
-                var dp = get_device (new ObjectPath (args[0]));
+                var opath = resolve_device_path (args[0]);
+                var dp = get_device (opath);
 
                 stdout.printf ("Device\n" +
                                "  Name: %s\n" +
                                "  ID: %s\n" +
-                               "  Address: %s\n" +
                                "  Type: %s\n" +
-                               "  Allowed: %s\n" +
                                "  Paired: %s\n" +
-                               "  Active: %s\n" +
-                               "  Connected: %s\n",
+                               "  Allowed: %s\n" +
+                               "  Connected: %s\n" +
+                               "  Address: %s\n",
                                dp.name,
                                dp.id,
-                               dp.address,
                                dp.device_type,
-                               dp.allowed.to_string (),
-                               dp.is_paired.to_string (),
-                               dp.is_active.to_string (),
-                               dp.is_connected.to_string ());
-                if (verbose) {
-                    stdout.printf ("  Capabilities (out):\n");
-                    print_sorted_caps (dp.outgoing_capabilities, "    %s\n");
-                    stdout.printf ("  Capabilities (in):\n");
-                    print_sorted_caps (dp.incoming_capabilities, "    %s\n");
-                    stdout.printf ("  Certificate:\n%s\n", dp.certificate);
-                }
+                               dp.is_paired ? "yes" : "no",
+                               dp.allowed ? "yes" : "no",
+                               dp.is_connected ? "yes" : "no",
+                               dp.address);
+
+                stdout.printf ("  Incoming Capabilities:\n");
+                print_sorted_caps (dp.incoming_capabilities, "    %s\n");
+                stdout.printf ("  Outgoing Capabilities:\n");
+                print_sorted_caps (dp.outgoing_capabilities, "    %s\n");
                 return 0;
             });
         }
 
-        private int cmd_show_battery(string[] args) {
-            debug("DEBUG_0");
+        private int cmd_show_battery (string[] args) {
             return checked_dbus_call (() => {
-                var bt = get_battery (new ObjectPath (args[0]));
+                var opath = resolve_device_path (args[0]);
+                var bt = get_battery (opath);
 
                 stdout.printf ("Level: %u\n" +
                                "Charging: %d\n",
@@ -456,7 +486,8 @@ Available commands:
 
         private int cmd_show_connectivity (string[] args) {
             return checked_dbus_call (() => {
-                var conn = get_connectivity (new ObjectPath (args[0]));
+                var opath = resolve_device_path (args[0]);
+                var conn = get_connectivity (opath);
 
                 stdout.printf ("Network type: %s\n" +
                                "Signal strength: %d\n",
@@ -625,6 +656,157 @@ Available commands:
             return get_xconnect_obj_proxy (path);
         }
 
+        private ClipboardIface ? get_clipboard (ObjectPath path) throws IOError {
+            return get_xconnect_obj_proxy (path);
+        }
+
+        private NotificationIface ? get_notifications_iface (ObjectPath path) throws IOError {
+            return get_xconnect_obj_proxy (path);
+        }
+
+        private int cmd_show_notifications (string[] args) {
+            return checked_dbus_call (() => {
+                var opath = resolve_device_path (args[0]);
+                var iface = get_notifications_iface (opath);
+                var json_str = iface.get_notifications ();
+                var parser = new Json.Parser ();
+                parser.load_from_data (json_str);
+                var root = parser.get_root ();
+                var arr = root.get_array ();
+                var dev = get_device (opath);
+                var devname = dev != null ? dev.name : opath.to_string ();
+                if (arr.get_length () == 0) {
+                    stdout.printf ("No notifications for %s (%s)\n", opath.to_string (), devname);
+                    return 0;
+                }
+                stdout.printf ("Notifications for %s (%s):\n", opath.to_string (), devname);
+                arr.foreach_element ((_arr, index, element) => {
+                    var obj = element.get_object ();
+                    var nid = obj.get_string_member ("id");
+                    var app = obj.get_string_member ("app");
+                    var title = obj.get_string_member ("title");
+                    stdout.printf ("  [%d] id=%s app=%s\n", (int)index, nid, app);
+                    stdout.printf ("       title: %s\n", title);
+                    if (obj.has_member ("actions")) {
+                        var actions_str = obj.get_string_member ("actions");
+                        if (actions_str != null && actions_str != "[]") {
+                            try {
+                                var ap = new Json.Parser ();
+                                ap.load_from_data (actions_str);
+                                var aa = ap.get_root ().get_array ();
+                                if (aa.get_length () > 0) {
+                                    stdout.printf ("       actions: ");
+                                    bool first_act = true;
+                                    aa.foreach_element ((__a, __i, __e) => {
+                                        var aobj = __e.get_object ();
+                                        if (!first_act) {
+                                            stdout.printf (" | ");
+                                        }
+                                        stdout.printf ("%s", aobj.get_string_member ("key"));
+                                        first_act = false;
+                                    });
+                                    stdout.printf ("\n");
+                                }
+                            } catch (Error e) {
+                            }
+                        }
+                    }
+                    if (obj.get_boolean_member ("has_reply")) {
+                        stdout.printf ("       reply: %s\n",
+                                       obj.get_string_member ("reply_label"));
+                    }
+                });
+                return 0;
+            });
+        }
+
+        private int cmd_dismiss_notification (string[] args) {
+            return checked_dbus_call (() => {
+                var opath = resolve_device_path (args[0]);
+                var nid_arg = args[1];
+                var iface = get_notifications_iface (opath);
+                var json_str = iface.get_notifications ();
+
+                string target_id = nid_arg;
+                var parser = new Json.Parser ();
+                try {
+                    parser.load_from_data (json_str);
+                    var arr = parser.get_root ().get_array ();
+                    uint idx = (uint) int.parse (nid_arg);
+                    if (idx < arr.get_length ()) {
+                        var obj = arr.get_object_element (idx);
+                        target_id = obj.get_string_member ("id");
+                    }
+                } catch (Error e) {
+                }
+
+                iface.send_cancel (target_id);
+                stdout.printf ("Dismiss signal sent to notification %s\n", target_id);
+                return 0;
+            });
+        }
+
+        private int cmd_interact (string[] args) {
+            return checked_dbus_call (() => {
+                var opath = resolve_device_path (args[0]);
+                var nid_arg = args[1];
+                var action_key = args[2];
+                string? reply_text = args.length > 3 ? args[3] : null;
+
+                if (action_key == "dismiss" || action_key == "cancel") {
+                    string[] dismiss_args = { args[0], nid_arg };
+                    return cmd_dismiss_notification (dismiss_args);
+                }
+
+                var iface = get_notifications_iface (opath);
+                var json_str = iface.get_notifications ();
+
+                string target_id = nid_arg;
+                var parser = new Json.Parser ();
+                try {
+                    parser.load_from_data (json_str);
+                    var arr = parser.get_root ().get_array ();
+                    uint idx = (uint) int.parse (nid_arg);
+                    if (idx < arr.get_length ()) {
+                        var obj = arr.get_object_element (idx);
+                        target_id = obj.get_string_member ("id");
+                    }
+                } catch (Error e) {
+                }
+
+                if (reply_text != null) {
+                    iface.send_reply (target_id, reply_text);
+                    stdout.printf ("Reply '%s' sent to notification %s via action %s\n", reply_text, target_id, action_key);
+                } else {
+                    iface.send_action (target_id, action_key);
+                    stdout.printf ("Action '%s' sent to notification %s\n", action_key, target_id);
+                }
+                return 0;
+            });
+        }
+
+        private int cmd_clear_notifications (string[] args) {
+            return checked_dbus_call (() => {
+                var dp = args[0];
+                var path = new ObjectPath (dp);
+                var iface = get_notifications_iface (path);
+                var dev = get_device (path);
+                var devname = dev != null ? dev.name : dp;
+                iface.clear_notifications ();
+                stdout.printf ("Cleared notifications for %s (%s)\n", dp, devname);
+                return 0;
+            });
+        }
+
+        private int cmd_clear_all_notifications (string[] args) {
+            return checked_dbus_call (() => {
+                var manager = get_manager ();
+                manager.ClearAllNotifications ();
+                stdout.printf ("Cleared all notifications\n");
+                return 0;
+            });
+        }
+
         /**
          * print_paths:
          * @objs: object paths
@@ -633,12 +815,57 @@ Available commands:
          *
          * Print a list of object paths, possibly adding a description
          */
+        private ObjectPath resolve_device_path (string input) throws Error {
+            if (input.has_prefix ("/org/xconnect/device/")) {
+                return new ObjectPath (input);
+            }
+
+            var manager = get_manager ();
+            var paths = manager.ListDevices ();
+
+            // 1. Numeric index (0, 1, 2...)
+            try {
+                var re = new Regex ("^[0-9]+$");
+                if (re.match (input)) {
+                    int idx = int.parse (input);
+                    if (idx >= 0 && idx < paths.length) {
+                        return paths[idx];
+                    }
+                }
+            } catch (RegexError e) {
+            }
+
+            // 2. Device ID or Device Name substring
+            string input_lower = input.down ();
+            for (int i = 0; i < paths.length; i++) {
+                var opath = paths[i];
+                if (opath.to_string ().contains (input)) {
+                    return opath;
+                }
+                try {
+                    var dev = get_device (opath);
+                    if (dev != null) {
+                        if (dev.id.contains (input) || dev.name.down ().contains (input_lower)) {
+                            return opath;
+                        }
+                    }
+                } catch (Error e) {
+                }
+            }
+
+            if (!input.has_prefix ("/")) {
+                return new ObjectPath ("/org/xconnect/device/" + input);
+            }
+            return new ObjectPath (input);
+        }
+
         private static void print_paths (ObjectPath[] objs, string header,
                                          GetDescFunc desc_clbk) {
             if (objs.length == 0)
                 stdout.printf ("No objects were found\n");
             else {
                 stdout.printf (header + ":\n");
+                int idx = 0;
                 foreach (var o in objs) {
                     string desc = null;
 
@@ -648,10 +875,11 @@ Available commands:
                         desc = desc_clbk (o);
                     }
 
-                    stdout.printf ("    %s", o.to_string ());
+                    stdout.printf ("  [%d] %s", idx, o.to_string ());
                     if (desc != null)
-                        stdout.printf ("    %s", desc);
+                        stdout.printf ("\n      %s", desc);
                     stdout.printf ("\n");
+                    idx++;
                 }
             }
         }

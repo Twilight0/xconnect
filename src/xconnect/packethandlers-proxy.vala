@@ -63,6 +63,18 @@ class PacketHandlersProxy : Object {
         case MprisHandler.MPRIS: {
             return new MprisHandlerProxy.for_device_handler (dev, iface);
         }
+        case ClipboardHandler.CLIPBOARD: {
+            return new ClipboardHandlerProxy.for_device_handler (dev, iface);
+        }
+        case RunCommandHandler.RUN_COMMMAND: {
+            return new RunCommandHandlerProxy.for_device_handler (dev, iface);
+        }
+        case RunRequestCommandHandler.RUN_REQ_COMMMAND: {
+            return new RunRequestCommandHandlerProxy.for_device_handler (dev, iface);
+        }
+        case ScreensaverInhibitHandler.SCREENSAVER_INHIBIT: {
+            return new ScreensaverInhibitHandlerProxy.for_device_handler (dev, iface);
+        }
         default:
             warning ("cannot register bus handler for %s",
                      iface.get_pkt_type ());

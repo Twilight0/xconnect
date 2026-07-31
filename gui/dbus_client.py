@@ -8,6 +8,13 @@ import gi
 gi.require_version('Gio', '2.0')
 gi.require_version('GLib', '2.0')
 from gi.repository import Gio, GLib, GObject
+import os, time
+
+_LOG_FILE = os.environ.get("XCONNECT_LOG", "/tmp/xconnect-gui.log")
+
+def log(msg):
+    with open(_LOG_FILE, "a") as f:
+        f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
 import json
 import os
 
@@ -145,6 +152,7 @@ TELEPHONY_IFACE = """
       <arg type="s" name="number" direction="in"/>
       <arg type="s" name="message" direction="in"/>
     </method>
+    <method name="Mute"/>
     <signal name="CallReceived">
       <arg type="s" name="summary"/>
       <arg type="s" name="info"/>
@@ -268,7 +276,7 @@ class MConnectDBus:
             try:
                 self._conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
             except Exception as e:
-                print(f"Failed to connect to session bus: {e}")
+                log(f"Failed to connect to session bus: {e}")
                 self._connected = False
                 return False
 
@@ -280,6 +288,7 @@ class MConnectDBus:
                 self._manager_info
             )
             self._connected = True
+            log("Connected to xconnect D-Bus service")
 
             # Connect signals
             self._manager.connect("g-signal", self._on_manager_signal)
@@ -301,7 +310,7 @@ class MConnectDBus:
 
             return True
         except Exception as e:
-            print(f"Failed to connect to xconnect: {e}")
+            log(f"Failed to connect to xconnect: {e}")
             self._connected = False
             return False
 
@@ -337,10 +346,11 @@ class MConnectDBus:
             for path in result:
                 self._add_device(path)
         except Exception as e:
-            print(f"Failed to enumerate devices: {e}")
+            log(f"Failed to enumerate devices: {e}")
 
     def _add_device(self, path):
         """Add a device proxy."""
+        log(f"_add_device: {path}")
         try:
             dev_proxy = self._new_proxy(
                 BUS_NAME,
@@ -382,7 +392,7 @@ class MConnectDBus:
                 try:
                     tele_proxy.connect("g-signal", self._on_telephony_signal)
                 except Exception as e:
-                    print(f"Failed to connect telephony signal: {e}")
+                    log(f"Failed to connect telephony signal: {e}")
             if "kdeconnect.connectivity_report" in cap_list:
                 p = self._new_proxy(
                     BUS_NAME, path, "org.xconnect.Device.ConnectivityReport")
@@ -408,8 +418,8 @@ class MConnectDBus:
                 self._device_proxies[path]["notifications"] = notif_proxy
                 # Subscribe to notification signals
                 notif_proxy.connect("g-signal", self._on_notification_signal)
-            except Exception:
-                pass
+            except Exception as e:
+                log(f"WARNING: failed to create notifications proxy for {path}: {e}")
 
             # Monitor device property changes (battery, connectivity, etc.)
             dev_proxy.connect("g-properties-changed",
@@ -418,7 +428,7 @@ class MConnectDBus:
             dev_proxy.connect("g-signal", self._on_device_signal)
 
         except Exception as e:
-            print(f"Failed to add device {path}: {e}")
+            log(f"Failed to add device {path}: {e}")
 
     def _remove_device(self, path):
         """Remove a device proxy."""
@@ -449,16 +459,26 @@ class MConnectDBus:
                 path = p
                 break
         if not path:
+            log(f"_on_notification_signal: could not find path for proxy, signal={signal_name}")
             return
 
         if signal_name in ["notification_received", "NotificationReceived"]:
-            nid, app, title, icon_path = parameters.unpack()
-            if hasattr(self, '_notification_received_callback'):
-                self._notification_received_callback(path, nid, app, title, icon_path)
+            try:
+                nid, app, title, icon_path, actions_json, has_reply, reply_label = parameters.unpack()
+                log(f"notification_received: path={path} nid={nid} app={app} title={title} actions_json={actions_json} has_reply={has_reply}")
+                if hasattr(self, '_notification_received_callback'):
+                    self._notification_received_callback(path, nid, app, title, icon_path,
+                                                         actions_json, has_reply, reply_label)
+            except Exception as e:
+                log(f"notification_received unpack error: {e}")
         elif signal_name in ["notification_cancelled", "NotificationCancelled"]:
-            nid = parameters.unpack()[0]
-            if hasattr(self, '_notification_cancelled_callback'):
-                self._notification_cancelled_callback(path, nid)
+            try:
+                nid = parameters.unpack()[0]
+                log(f"notification_cancelled: path={path} nid={nid}")
+                if hasattr(self, '_notification_cancelled_callback'):
+                    self._notification_cancelled_callback(path, nid)
+            except Exception as e:
+                log(f"notification_cancelled unpack error: {e}")
 
     def _on_device_signal(self, proxy, sender, signal_name, parameters):
         """Handle signals from a device (e.g. PairRequested)."""
@@ -497,7 +517,7 @@ class MConnectDBus:
         self._call_received_callback = callback
 
     def set_notification_received_callback(self, callback):
-        """Set callback for phone notifications: callback(path, id, app, title, icon_path)."""
+        """Set callback for phone notifications: callback(path, id, app, title, icon_path, actions_json, has_reply, reply_label)."""
         self._notification_received_callback = callback
 
     def set_notification_cancelled_callback(self, callback):
@@ -727,6 +747,115 @@ class MConnectDBus:
                 return True
             except Exception as e:
                 print(f"Failed to send SMS: {e}")
+        return False
+
+    def mute_ringtone(self, path):
+        """Mute the phone's incoming call ringtone."""
+        log(f"mute_ringtone called for path={path}")
+        proxy = self._device_proxies.get(path, {}).get("telephony")
+        if not proxy:
+            log(f"  no telephony proxy at {path}, available: {list(self._device_proxies.get(path, {}).keys())}")
+            return False
+        try:
+            log(f"  calling Mute() on {proxy.get_object_path()}")
+            proxy.call_sync('Mute', GLib.Variant('()', None),
+                            Gio.DBusCallFlags.NONE, -1, None)
+            log(f"  Mute() succeeded")
+            return True
+        except Exception as e:
+            log(f"  Mute() failed: {e}")
+        return False
+
+    def get_notifications(self, path):
+        """Query stored notifications from the daemon. Returns JSON string."""
+        proxy = self._device_proxies.get(path, {}).get("notifications")
+        if proxy:
+            try:
+                result = proxy.call_sync('GetNotifications', GLib.Variant('()', None),
+                                         Gio.DBusCallFlags.NONE, -1, None)
+                return result.unpack()[0] if result else "[]"
+            except Exception as e:
+                log(f"get_notifications failed for {path}: {e}")
+        return "[]"
+
+    def get_notification_count(self, path):
+        """Query stored notification count from the daemon."""
+        proxy = self._device_proxies.get(path, {}).get("notifications")
+        if proxy:
+            try:
+                result = proxy.call_sync('GetNotificationCount', GLib.Variant('()', None),
+                                         Gio.DBusCallFlags.NONE, -1, None)
+                return result.unpack()[0] if result else 0
+            except Exception as e:
+                log(f"get_notification_count failed for {path}: {e}")
+        return 0
+
+    def clear_notifications(self, path):
+        """Clear all stored notifications for a device via daemon."""
+        proxy = self._device_proxies.get(path, {}).get("notifications")
+        if proxy:
+            try:
+                proxy.call_sync('ClearNotifications', GLib.Variant('()', None),
+                                Gio.DBusCallFlags.NONE, -1, None)
+                return True
+            except Exception as e:
+                log(f"clear_notifications failed for {path}: {e}")
+        else:
+            log(f"clear_notifications: no notifications proxy for path={path}")
+        return False
+
+    def clear_all_notifications(self):
+        """Clear all stored notifications from all devices via daemon."""
+        manager = self._manager_proxy
+        if manager:
+            try:
+                manager.call_sync('ClearAllNotifications', GLib.Variant('()', None),
+                                  Gio.DBusCallFlags.NONE, -1, None)
+                return True
+            except Exception as e:
+                log(f"clear_all_notifications failed: {e}")
+        return False
+
+    def send_notification_action(self, path, nid, key):
+        """Send a notification action to the phone."""
+        proxy = self._device_proxies.get(path, {}).get("notifications")
+        if proxy:
+            try:
+                proxy.call_sync('SendAction', GLib.Variant('(ss)', (nid, key)),
+                                Gio.DBusCallFlags.NONE, -1, None)
+                return True
+            except Exception as e:
+                log(f"Failed to send notification action: {e}")
+        else:
+            log(f"send_notification_action: no notifications proxy for path={path}")
+        return False
+
+    def send_cancel_notification(self, path, nid):
+        """Cancel/dismiss a notification on the phone."""
+        proxy = self._device_proxies.get(path, {}).get("notifications")
+        if proxy:
+            try:
+                proxy.call_sync('SendCancel', GLib.Variant('(s)', (nid,)),
+                                Gio.DBusCallFlags.NONE, -1, None)
+                return True
+            except Exception as e:
+                log(f"Failed to send notification cancel: {e}")
+        else:
+            log(f"send_cancel_notification: no notifications proxy for path={path}")
+        return False
+
+    def send_notification_reply(self, path, nid, message):
+        """Send a reply to a phone notification."""
+        proxy = self._device_proxies.get(path, {}).get("notifications")
+        if proxy:
+            try:
+                proxy.call_sync('SendReply', GLib.Variant('(ss)', (nid, message)),
+                                Gio.DBusCallFlags.NONE, -1, None)
+                return True
+            except Exception as e:
+                log(f"Failed to send notification reply: {e}")
+        else:
+            print(f"send_notification_reply: no notifications proxy for path={path}")
         return False
 
     def lock_device(self, path, lock=True):
