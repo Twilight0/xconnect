@@ -38,6 +38,7 @@ namespace Xconn {
         private DeviceManagerDBusProxy bus_manager = null;
         private TransferManager transfer = null;
         private TransferManagerDBusProxy bus_transfer = null;
+        private ScreenMirrorProxy bus_screenmirror = null;
         private SocketService tcp_listener = null;
 
         public Application () {
@@ -95,10 +96,7 @@ namespace Xconn {
             });
 
             discovery.should_broadcast = () => {
-                // Always broadcast periodically even when connected, so the phone can
-                // refresh PC capabilities. The phone handles duplicate identity packets
-                // gracefully without unnecessary reconnections.
-                return true;
+                return !manager.has_active_connected_device ();
             };
 
             try {
@@ -137,6 +135,9 @@ namespace Xconn {
             this.bus_transfer = new TransferManagerDBusProxy.with_manager (conn,
                                                                            this.transfer);
             this.bus_transfer.publish ();
+
+            this.bus_screenmirror = new ScreenMirrorProxy ();
+            this.bus_screenmirror.bus_register (conn, "/org/xconnect/ScreenMirror");
 
             base.dbus_register (conn, object_path);
             debug ("dbus register, path %s", object_path);

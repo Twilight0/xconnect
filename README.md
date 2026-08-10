@@ -60,13 +60,13 @@ ninja -C build
 DESTDIR=/tmp/xconnect ninja -C build install
 ```
 
-## Components
-
 | Binary | Description |
 |--------|-------------|
 | `xconnect` | Daemon — handles protocol, discovery, device communication |
-| `xconnectctl` | CLI client — list devices, share files, send SMS |
+| `xconnectctl` | CLI client — list devices, share files, send SMS, pair devices |
 | `xconnect-app` | GUI — system tray icon with device management window |
+
+For a complete guide to all commands, options, and feature alignment between CLI and GUI, see [FEATURES.md](file:///home/twilight/Projects/xconnect/FEATURES.md).
 
 ## Daemon
 
@@ -165,6 +165,14 @@ xconnectctl share-text 0 "Hello from terminal"
 # Send SMS message
 xconnectctl send-sms Galaxy "+1234567890" "Meeting at 5 PM"
 
+# Lock and mirror a phone through ADB
+xconnectctl lock 80eeceab
+xconnectctl mirror-screen 80eeceab
+xconnectctl mirror-stop
+
+# Install an APK through ADB
+xconnectctl install-apk 80eeceab /path/to/app.apk
+
 # Ring phone (Find My Phone)
 xconnectctl find-device 80eeceab
 
@@ -180,6 +188,18 @@ discovery and saved to the config file automatically.
 
 The config file is at `~/.config/xconnect/xconnect.conf`. You can edit it
 via the GUI (Settings → Config Editor) or directly.
+
+Presenter settings:
+
+```ini
+[main]
+presenter_fullscreen_key = F5
+presenter_sensitivity = 4.0
+```
+
+Wayland input backends are included but **have not been tested**. `wtype` is
+used for Unicode text and named keys, while `ydotool` is used for pointer and
+fallback input. `ydotoold` and `/dev/uinput` access are required for the latter.
 
 ### Custom device addresses
 

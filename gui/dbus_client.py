@@ -563,6 +563,7 @@ class MConnectDBus:
                 "allowed": self._get_prop(proxy, "Allowed"),
                 "active": self._get_prop(proxy, "IsActive"),
                 "connected": self._get_prop(proxy, "IsConnected"),
+                "address": self._get_prop(proxy, "Address"),
                 "fingerprint": fp,
                 "outgoing_capabilities": out_caps.unpack() if out_caps else [],
                 "incoming_capabilities": in_caps.unpack() if in_caps else [],
@@ -879,6 +880,26 @@ class MConnectDBus:
             except Exception as e:
                 print(f"Failed to report lock state: {e}")
         return False
+
+    def send_system_volume(self, path, volume, sink_name="master", muted=False):
+        """Send a system volume change request to the device."""
+        proxy = self._device_proxies.get(path, {}).get("systemvolume")
+        if not proxy:
+            try:
+                proxy = Gio.DBusProxy.new_for_bus_sync(
+                    Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
+                    BUS_NAME, path, "org.xconnect.Device.SystemVolume", None)
+            except Exception as e:
+                print(f"Failed to create systemvolume proxy: {e}")
+                return False
+        try:
+            proxy.call_sync("SendVolume",
+                            GLib.Variant("(sib)", (sink_name, int(volume), bool(muted))),
+                            Gio.DBusCallFlags.NONE, 1000, None)
+            return True
+        except Exception as e:
+            print(f"Failed to send system volume: {e}")
+            return False
 
     def accept_pair(self, path):
         """Accept pairing request from phone."""

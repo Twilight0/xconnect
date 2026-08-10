@@ -93,6 +93,10 @@ Available commands:
   share-file <path> <filepath> Transfer file to device
   send-sms <path> <num> <msg>  Send SMS message via phone
   clipboard <path> <text>     Send text to device clipboard
+  lock-device <path>           Lock device (alias: lock)
+  mirror-screen <path>         Launch screen mirroring via scrcpy (alias: mirror)
+  mirror-stop                  Stop screen mirroring
+  install-apk <path> <apk>     Install APK package via ADB (alias: install-app)
 
   start-daemon                 Start xconnect systemd user service
   stop-daemon                  Stop xconnect systemd user service
@@ -175,6 +179,13 @@ Available commands:
                 Command ("clear-notifications", 1, cl.cmd_clear_notifications),
                 Command ("clear-all-notifications", 0, cl.cmd_clear_all_notifications),
                 Command ("clear-all", 0, cl.cmd_clear_all_notifications),
+                Command ("lock-device", 1, cl.cmd_lock),
+                Command ("lock", 1, cl.cmd_lock),
+                Command ("mirror-screen", 1, cl.cmd_mirror),
+                Command ("mirror", 1, cl.cmd_mirror),
+                Command ("mirror-stop", 0, cl.cmd_mirror_stop),
+                Command ("install-apk", 2, cl.cmd_install_apk),
+                Command ("install-app", 2, cl.cmd_install_apk),
                 Command ("start-daemon", 0, cl.cmd_start_daemon),
                 Command ("stop-daemon", 0, cl.cmd_stop_daemon),
                 Command ("help", 0, cl.cmd_help),
@@ -804,6 +815,67 @@ Available commands:
                 manager.ClearAllNotifications ();
                 stdout.printf ("Cleared all notifications\n");
                 return 0;
+            });
+        }
+
+        private int cmd_mirror (string[] args) {
+            return checked_dbus_call (() => {
+                var opath = resolve_device_path (args[0]);
+                var dev = get_device (opath);
+                if (dev == null || dev.address == "") {
+                    stderr.printf ("Could not resolve device address\n");
+                    return 1;
+                }
+                var mirror = get_xconnect_obj_proxy<ScreenMirrorIface> (
+                    new ObjectPath ("/org/xconnect/ScreenMirror"));
+                if (mirror.start_mirror (dev.address, 0)) {
+                    stdout.printf ("Screen mirror started for %s\n", dev.name);
+                    return 0;
+                }
+                stderr.printf ("Screen mirror is already active or failed to start\n");
+                return 1;
+            });
+        }
+
+        private int cmd_mirror_stop (string[] args) {
+            return checked_dbus_call (() => {
+                var mirror = get_xconnect_obj_proxy<ScreenMirrorIface> (
+                    new ObjectPath ("/org/xconnect/ScreenMirror"));
+                mirror.stop_mirror ();
+                stdout.printf ("Screen mirror stopped\n");
+                return 0;
+            });
+        }
+
+        private int cmd_lock (string[] args) {
+            return checked_dbus_call (() => {
+                var opath = resolve_device_path (args[0]);
+                var dev = get_device (opath);
+                string address = dev != null ? dev.address : args[0];
+                string script = "import sys; sys.path.insert(0, '/usr/share/xconnect/gui'); import adb_utils; t=adb_utils.get_adb_target('" + address + "'); ok,msg=adb_utils.adb_lock_device(t); print(msg); sys.exit(0 if ok else 1)";
+                string stdout_str, stderr_str;
+                int exit_status;
+                Process.spawn_command_line_sync ("python3 -c \"%s\"".printf (script),
+                                                 out stdout_str, out stderr_str,
+                                                 out exit_status);
+                stdout.printf ("%s\n", stdout_str.strip ());
+                return exit_status;
+            });
+        }
+
+        private int cmd_install_apk (string[] args) {
+            return checked_dbus_call (() => {
+                var opath = resolve_device_path (args[0]);
+                var dev = get_device (opath);
+                string address = dev != null ? dev.address : args[0];
+                string script = "import sys; sys.path.insert(0, '/usr/share/xconnect/gui'); import adb_utils; t=adb_utils.get_adb_target('" + address + "'); ok,msg=adb_utils.adb_install_apk(t, '" + args[1] + "'); print(msg); sys.exit(0 if ok else 1)";
+                string stdout_str, stderr_str;
+                int exit_status;
+                Process.spawn_command_line_sync ("python3 -c \"%s\"".printf (script),
+                                                 out stdout_str, out stderr_str,
+                                                 out exit_status);
+                stdout.printf ("%s\n", stdout_str.strip ());
+                return exit_status;
             });
         }
 

@@ -132,9 +132,16 @@ class DeviceDBusProxy : Object {
         this.device.notify.connect (this.param_changed);
         this.device.connected.connect (() => {
             this.is_connected = true;
+            this.update_capabilities ();
         });
         this.device.disconnected.connect (() => {
             this.is_connected = false;
+        });
+        this.device.capability_added.connect ((cap) => {
+            this.update_capabilities ();
+        });
+        this.device.capability_removed.connect ((cap) => {
+            this.update_capabilities ();
         });
         this.device.pair_requested.connect ((f) => {
             this.pair_requested (f);
@@ -149,6 +156,7 @@ class DeviceDBusProxy : Object {
             caps += cap;
         }
         this.incoming_capabilities = caps;
+        this.notify_property ("incoming-capabilities");
 
         caps = {};
 
@@ -156,6 +164,7 @@ class DeviceDBusProxy : Object {
             caps += cap;
         }
         this.outgoing_capabilities = caps;
+        this.notify_property ("outgoing-capabilities");
     }
 
     private void update_address () {
@@ -204,6 +213,14 @@ class DeviceDBusProxy : Object {
         case "certificate":
             name = "certificate";
             v = this.certificate;
+            break;
+        case "incoming-capabilities":
+            name = "IncomingCapabilities";
+            v = this.incoming_capabilities;
+            break;
+        case "outgoing-capabilities":
+            name = "OutgoingCapabilities";
+            v = this.outgoing_capabilities;
             break;
         }
 

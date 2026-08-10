@@ -233,12 +233,13 @@ public class DeviceManagerDBusProxy : Object {
         if (this.bus == null) return;
         var core = Core.instance ();
         foreach (var cap in core.handlers.interfaces) {
+            var norm_cap = PacketHandlers.to_capability (cap);
             var iface = core.handlers.get_capability_handler (cap);
-            if (iface != null && !dp.has_handler (cap)) {
+            if (iface != null && !dp.has_handler (cap) && !dp.has_handler (norm_cap)) {
                 var h = PacketHandlersProxy.new_device_capability_handler (dev, cap, iface);
                 if (h != null) {
                     try {
-                        dp.bus_register_handler (this.bus, cap, h);
+                        dp.bus_register_handler (this.bus, norm_cap, h);
                         info ("registered capability D-Bus interface %s for device at path %s",
                               cap, dp.object_path.to_string ());
                     } catch (Error e) {
@@ -270,7 +271,8 @@ public class DeviceManagerDBusProxy : Object {
             return;
         }
 
-        if (dp.has_handler (capability)) {
+        string norm_cap = PacketHandlers.to_capability (capability);
+        if (dp.has_handler (capability) || dp.has_handler (norm_cap)) {
             return;
         }
 
@@ -282,7 +284,7 @@ public class DeviceManagerDBusProxy : Object {
                                                                     iface);
         if (h != null) {
             try {
-                dp.bus_register_handler (this.bus, capability, h);
+                dp.bus_register_handler (this.bus, norm_cap, h);
             } catch (Error e) {
                 // Handler may already be registered for a related capability
                 debug ("handler already registered at path %s: %s", dp.object_path.to_string (), e.message);

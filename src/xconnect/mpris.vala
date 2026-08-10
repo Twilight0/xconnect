@@ -21,6 +21,7 @@ class MprisHandler : Object, PacketHandlerInterface {
     public const string MPRIS_PKT = "kdeconnect.mpris";
 
     private DBusProxy ? _dbus_watcher = null;
+    private DBusConnection ? _mpris_bus_connection = null;
 
     private HashTable<string, string> player_list;
     // maps MPRIS identity to player ID, eg. Spotify -> org.mpris.MediaPlayer2.spotify
@@ -52,6 +53,8 @@ class MprisHandler : Object, PacketHandlerInterface {
         debug ("use device %s for mpris", dev.to_string ());
         dev.message.connect (this.message);
         update_status.connect (dev.send);
+        update_players_list ();
+        dev.send (make_player_list_packet (player_list));
     }
 
     private MprisHandler () {
@@ -96,7 +99,11 @@ class MprisHandler : Object, PacketHandlerInterface {
         var bus_name = player_list.get (player_id);
         if (!_player_properties_watchers.contains (bus_name)) {
             try {
-                DBusPropertiesProxy prop = Bus.get_proxy_sync (BusType.SESSION, bus_name, "/org/mpris/MediaPlayer2");
+                DBusPropertiesProxy prop;
+                if (_mpris_bus_connection != null)
+                    prop = _mpris_bus_connection.get_proxy_sync (bus_name, "/org/mpris/MediaPlayer2");
+                else
+                    prop = Bus.get_proxy_sync (BusType.SESSION, bus_name, "/org/mpris/MediaPlayer2");
                 _player_properties_watchers.insert (bus_name, prop);
                 prop.properties_changed.connect ((a, b, c) => {
                     properties_changed (player_id, a, b);
@@ -108,7 +115,11 @@ class MprisHandler : Object, PacketHandlerInterface {
         }
 
         try {
-            MprisPlayerProxy mpris_player = Bus.get_proxy_sync (BusType.SESSION, bus_name, "/org/mpris/MediaPlayer2");
+            MprisPlayerProxy mpris_player;
+            if (_mpris_bus_connection != null)
+                mpris_player = _mpris_bus_connection.get_proxy_sync (bus_name, "/org/mpris/MediaPlayer2");
+            else
+                mpris_player = Bus.get_proxy_sync (BusType.SESSION, bus_name, "/org/mpris/MediaPlayer2");
 
             if (pkt.body.has_member ("action")) {
                 switch (pkt.body.get_string_member ("action")) {
@@ -120,6 +131,9 @@ class MprisHandler : Object, PacketHandlerInterface {
                     break;
                 case "Play":
                     mpris_player.play ();
+                    break;
+                case "Stop":
+                    mpris_player.stop ();
                     break;
                 case "Previous":
                     mpris_player.previous ();
@@ -261,7 +275,11 @@ class MprisHandler : Object, PacketHandlerInterface {
 
         if (update_needed) {
             try {
-                MprisPlayerProxy mpris_player = Bus.get_proxy_sync (BusType.SESSION, player_list.get (player_id), "/org/mpris/MediaPlayer2");
+                MprisPlayerProxy mpris_player;
+                if (_mpris_bus_connection != null)
+                    mpris_player = _mpris_bus_connection.get_proxy_sync (player_list.get (player_id), "/org/mpris/MediaPlayer2");
+                else
+                    mpris_player = Bus.get_proxy_sync (BusType.SESSION, player_list.get (player_id), "/org/mpris/MediaPlayer2");
                 prop.position = int64.max (0, mpris_player.position / 1000);
                 update_status (make_player_prop_packet (player_id, prop));
             } catch (IOError e) {
@@ -354,18 +372,9 @@ class MprisHandler : Object, PacketHandlerInterface {
      * Update and cache the list of available players (var player_list)
      */
     private void update_players_list () {
-        if (_dbus_watcher == null) {
-            try {
-                _dbus_watcher = Bus.get_proxy_sync (BusType.SESSION, "org.freedesktop.DBus", "/org/freedesktop/DBus");
-
-                _dbus_watcher.name_owner_changed.connect ((name, old_owner, new_owner) => {
-                    _dbus_name_changed (name, old_owner, new_owner);
-                });
-            } catch (IOError e) {
-                warning ("failed to open dbus connection: %s", e.message);
-                return;
-            }
-        }
+        select_mpris_bus ();
+        if (_dbus_watcher == null)
+            return;
 
         try {
             string[] bus_names = _dbus_watcher.list_names ();
@@ -377,6 +386,65 @@ class MprisHandler : Object, PacketHandlerInterface {
             }
         } catch (Error e) {
             warning ("failed to get mpris player list: %s", e.message);
+        }
+    }
+
+    private static bool contains_mpris_name (string[] bus_names) {
+        foreach (string bus_name in bus_names) {
+            if (bus_name.has_prefix ("org.mpris.MediaPlayer2.") &&
+                bus_name != "org.mpris.MediaPlayer2.playerctld")
+                return true;
+        }
+        return false;
+    }
+
+    private void watch_mpris_bus (DBusProxy watcher, DBusConnection? connection) throws Error {
+        this._dbus_watcher = watcher;
+        this._mpris_bus_connection = connection;
+        this._dbus_watcher.name_owner_changed.connect ((name, old_owner, new_owner) => {
+            _dbus_name_changed (name, old_owner, new_owner);
+        });
+    }
+
+    private void select_mpris_bus () {
+        try {
+            DBusProxy watcher = Bus.get_proxy_sync (BusType.SESSION,
+                                                    "org.freedesktop.DBus",
+                                                    "/org/freedesktop/DBus");
+            if (contains_mpris_name (watcher.list_names ())) {
+                if (_dbus_watcher == null || _mpris_bus_connection != null)
+                    watch_mpris_bus (watcher, null);
+                return;
+            }
+        } catch (Error e) {
+            debug ("default session bus is unavailable for MPRIS: %s", e.message);
+        }
+
+        try {
+            var dir = Dir.open ("/tmp");
+            string? entry;
+            while ((entry = dir.read_name ()) != null) {
+                if (!entry.has_prefix ("dbus-"))
+                    continue;
+                try {
+                    var address = "unix:path=/tmp/%s".printf (entry);
+                    var conn = new DBusConnection.for_address_sync (
+                        address,
+                        DBusConnectionFlags.AUTHENTICATION_CLIENT |
+                        DBusConnectionFlags.MESSAGE_BUS_CONNECTION);
+                    DBusProxy watcher = conn.get_proxy_sync (
+                        "org.freedesktop.DBus", "/org/freedesktop/DBus");
+                    if (contains_mpris_name (watcher.list_names ())) {
+                        watch_mpris_bus (watcher, conn);
+                        return;
+                    }
+                    conn.close_sync ();
+                } catch (Error e) {
+                    debug ("failed to inspect /tmp/%s as a D-Bus session bus: %s", entry, e.message);
+                }
+            }
+        } catch (Error e) {
+            debug ("failed to scan /tmp for a legacy D-Bus session bus: %s", e.message);
         }
     }
 
@@ -398,9 +466,13 @@ class MprisHandler : Object, PacketHandlerInterface {
     private void add_player (string bus_name) {
         debug ("mpris player found: %s", bus_name);
         try {
-            MprisProxy mpris = Bus.get_proxy_sync (BusType.SESSION,
-                                                   bus_name,
-                                                   "/org/mpris/MediaPlayer2");
+            MprisProxy mpris;
+            if (_mpris_bus_connection != null)
+                mpris = _mpris_bus_connection.get_proxy_sync (bus_name, "/org/mpris/MediaPlayer2");
+            else
+                mpris = Bus.get_proxy_sync (BusType.SESSION,
+                                            bus_name,
+                                            "/org/mpris/MediaPlayer2");
             debug(mpris.identity);
             if(mpris.identity == null){
                 warning ("failed to connect to mpris player");

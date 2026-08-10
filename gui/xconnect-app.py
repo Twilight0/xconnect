@@ -35,10 +35,11 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Gdk, XApp, GLib, Gio, GdkPixbuf, Notify, Pango
 
 from dbus_client import MConnectDBus
+import adb_utils
 
 APP_ID = "org.xconnect.gui"
 APP_NAME = "xconnect"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.4.0"
 SETTINGS_DIR = os.path.expanduser("~/.config/xconnect")
 SETTINGS_FILE = os.path.join(SETTINGS_DIR, "gui.conf")
 _local_icon_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
@@ -1394,6 +1395,10 @@ class MConnectApp(Gtk.Application):
             ("send_sms", "Send SMS", "mail-send-symbolic", self._action_send_sms),
             ("lock", "Lock Device", "system-lock-screen-symbolic",
              self._action_lock),
+            ("mirror", "Mirror Screen", "video-display-symbolic",
+             self._action_mirror),
+            ("install_apk", "Install APK", "system-software-install-symbolic",
+             self._action_install_apk),
             ("pair_unpair", "Unpair", "dialog-error-symbolic", self._action_pair_unpair),
             ("remove", "Remove", "edit-delete-symbolic", self._action_remove),
         ]
@@ -1565,10 +1570,21 @@ class MConnectApp(Gtk.Application):
                 "send_url": "kdeconnect.share.request",
                 "send_text": "kdeconnect.share.request",
                 "send_sms": "kdeconnect.sms.request",
-                "lock": "kdeconnect.lock.request",
             }
             for key, btn in self.action_buttons.items():
-                if key in ["ping", "find", "send_file", "send_url", "send_text", "send_sms", "lock"]:
+                if key == "lock":
+                    has_kde_lock = ("kdeconnect.lock.request" in in_caps or
+                                    "kdeconnect.lock" in in_caps)
+                    adb_ok = self._check_adb_available(path)
+                    btn.set_sensitive(is_active and is_paired and (has_kde_lock or adb_ok))
+                    btn.set_tooltip_text("Lock via KDE Connect" if has_kde_lock else
+                                         "Lock via ADB" if adb_ok else
+                                         "Lock unavailable (ADB not connected)")
+                elif key in ["mirror", "install_apk"]:
+                    adb_ok = self._check_adb_available(path)
+                    btn.set_sensitive(is_active and is_paired and adb_ok)
+                    btn.set_tooltip_text("ADB unavailable" if not adb_ok else None)
+                elif key in ["ping", "find", "send_file", "send_url", "send_text", "send_sms"]:
                     cap = cap_map.get(key)
                     supported = False
                     if cap:
@@ -2130,11 +2146,55 @@ class MConnectApp(Gtk.Application):
         row.add(box)
         return row
 
+    def _get_adb_target(self, path):
+        proxy = self.dbus._devices.get(path)
+        address = None
+        if proxy:
+            value = proxy.get_cached_property("Address")
+            address = value.unpack() if value else None
+        return adb_utils.get_adb_target(path, address)
+
+    def _check_adb_available(self, path):
+        return adb_utils.is_adb_available(path)
+
     def _action_lock(self):
         path, info = self._get_selected()
         if path:
-            self.dbus.lock_device(path, True)
-            self._toast("Lock command sent")
+            in_caps = info.get("incoming_capabilities", [])
+            if ("kdeconnect.lock.request" in in_caps or "kdeconnect.lock" in in_caps):
+                self.dbus.lock_device(path, True)
+                self._toast("Lock command sent (KDE Connect)")
+                return
+            target = self._get_adb_target(path)
+            ok, msg = adb_utils.adb_lock_device(target)
+            self._toast(msg)
+
+    def _action_mirror(self):
+        path, info = self._get_selected()
+        if path:
+            ok, msg = adb_utils.adb_mirror_screen(self._get_adb_target(path))
+            self._toast(msg)
+
+    def _action_install_apk(self):
+        path, info = self._get_selected()
+        if not path:
+            return
+        target = self._get_adb_target(path)
+        if not target:
+            self._toast("ADB is not connected")
+            return
+        dialog = Gtk.FileChooserDialog("Select APK", self.window,
+                                       Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                           Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        if dialog.run() == Gtk.ResponseType.OK:
+            apk = dialog.get_filename()
+            if apk and apk.lower().endswith(".apk"):
+                ok, msg = adb_utils.adb_install_apk(target, apk)
+                self._toast(msg)
+            else:
+                self._toast("Select an .apk file")
+        dialog.destroy()
 
     def _action_unpair(self):
         path, info = self._get_selected()

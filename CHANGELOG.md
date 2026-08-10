@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.4.0-1] - 2026-08-10
+
+### Added
+- ADB device control for locking, APK installation, and screen mirroring via optional `scrcpy` and `android-tools` dependencies.
+- `xconnectctl lock`, `mirror-screen`, `mirror-stop`, and `install-apk` commands.
+- Presenter fullscreen key and pointer sensitivity configuration.
+- MPRIS discovery across split desktop session buses.
+- Optional Wayland input paths using `wtype` and `ydotool`.
+
+### Changed
+- Presenter remote now displays a fullscreen click-through pointer overlay.
+- Unicode keyboard input uses X11 Unicode composition for non-ASCII characters.
+- Capability and handler registration is refreshed across reconnects.
+
+### Notes
+- Wayland input and Presenter overlay behavior are documented but untested.
+- Virtual monitor, share-input-devices, mousepad echo, and keyboard-state capabilities remain out of scope.
+
 ## [2.3.0-1] - 2026-07-31
 
 ### Added

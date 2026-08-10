@@ -334,7 +334,7 @@ public class Device : Object {
                                                         core.config.get_tcp_port ()));
 
             this.maybe_pair ();
-            flush_outgoing_queue ();
+            flush_outgoing_queue.begin ();
         } else {
             warning ("failed to enable secure channel");
             close_and_cleanup ();
@@ -570,7 +570,7 @@ public class Device : Object {
             }
 
             this.maybe_pair ();
-            flush_outgoing_queue ();
+            flush_outgoing_queue.begin ();
         } else {
             warning ("failed to enable secure channel for incoming connection");
             this._channel.disconnected.disconnect (this.on_channel_disconnected);
@@ -844,6 +844,16 @@ public class Device : Object {
             capability_added (c);
         }
 
+        var core = Core.instance ();
+        foreach (var c in this._capabilities) {
+            var norm_cap = PacketHandlers.to_capability (c);
+            if (!has_capability_handler (norm_cap)) {
+                var h = core.handlers.get_capability_handler (norm_cap);
+                if (h != null)
+                    register_capability_handler (norm_cap, h);
+            }
+        }
+
         foreach (var c in removed) {
             debug ("removed: %s", c);
             capability_removed (c);
@@ -896,16 +906,18 @@ public class Device : Object {
         }
     }
 
-    private void flush_outgoing_queue () {
+    private async void flush_outgoing_queue () {
         if (_outgoing_queue.size == 0)
             return;
         if (this._channel == null || !this._channel.is_secure)
             return;
         GLib.message ("flush_outgoing_queue: sending %d queued packets", _outgoing_queue.size);
-        foreach (var pkt in _outgoing_queue) {
-            GLib.message ("flush_outgoing_queue: sending %s", pkt.pkt_type);
-            _channel.send.begin (pkt);
-        }
+        var queue_copy = new Gee.ArrayList<Packet> ();
+        queue_copy.add_all (_outgoing_queue);
         _outgoing_queue.clear ();
+        foreach (var pkt in queue_copy) {
+            GLib.message ("flush_outgoing_queue: sending %s", pkt.pkt_type);
+            yield _channel.send (pkt);
+        }
     }
 }

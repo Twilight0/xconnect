@@ -240,6 +240,22 @@ public class Config : Object {
         _kf.set_integer ("main", "tcp_port", port);
     }
 
+    public string get_presenter_fullscreen_key () {
+        try {
+            if (_kf.has_group ("main") && _kf.has_key ("main", "presenter_fullscreen_key"))
+                return _kf.get_string ("main", "presenter_fullscreen_key").down ();
+        } catch (Error e) { }
+        return "f5";
+    }
+
+    public double get_presenter_sensitivity () {
+        try {
+            if (_kf.has_group ("main") && _kf.has_key ("main", "presenter_sensitivity"))
+                return double.parse (_kf.get_string ("main", "presenter_sensitivity"));
+        } catch (Error e) { }
+        return 4.0;
+    }
+
     public bool has_key (string group, string key) {
         return _kf.has_group (group) && _kf.has_key (group, key);
     }

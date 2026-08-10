@@ -50,6 +50,14 @@ class DeviceManager : GLib.Object {
         return false;
     }
 
+    public bool has_active_connected_device () {
+        foreach (var dev in this.devices.values) {
+            if (dev.is_active && dev.is_connected)
+                return true;
+        }
+        return false;
+    }
+
     /**
      * Obtain path to devices cache file
      */
@@ -302,20 +310,17 @@ class DeviceManager : GLib.Object {
     }
 
     private void device_capability_added_cb (Device dev, string cap) {
-        info ("capability %s added to device %s", cap, dev.to_string ());
+        string norm_cap = PacketHandlers.to_capability (cap);
 
-        if (dev.has_capability_handler (cap)) {
+        if (dev.has_capability_handler (cap) || dev.has_capability_handler (norm_cap)) {
             return;
         }
 
         var core = Core.instance ();
         var h = core.handlers.get_capability_handler (cap);
         if (h != null) {
-            dev.register_capability_handler (cap, h);
-
-            device_capability_added (dev, cap, h);
-        } else {
-            warning ("no handler for capability %s", cap);
+            dev.register_capability_handler (norm_cap, h);
+            device_capability_added (dev, norm_cap, h);
         }
     }
 

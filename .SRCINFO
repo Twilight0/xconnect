@@ -1,6 +1,6 @@
 pkgbase = xconnect
 	pkgdesc = KDE Connect protocol implementation in Vala/C with GTK3/XApp GUI
-	pkgver = 2.1.0
+	pkgver = 2.4.0
 	pkgrel = 1
 	url = https://github.com/Twilight0/xconnect
 	arch = x86_64
@@ -20,6 +20,10 @@ pkgbase = xconnect
 	depends = python
 	depends = python-gobject
 	depends = xapp
+	optdepends = scrcpy: screen mirroring (mirror command)
+	optdepends = android-tools: ADB device control (lock and APK installation)
+	optdepends = wtype: Wayland Unicode text and key injection (untested)
+	optdepends = ydotool: Wayland pointer and fallback input injection (untested; requires ydotoold and uinput access)
 	provides = xconnectctl
 	provides = xconnect-app
 

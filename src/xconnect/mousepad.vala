@@ -66,10 +66,24 @@ class MousepadHandler : Object, PacketHandlerInterface {
     private MousepadHandler () {
     }
 
+    private static bool is_wayland_session () {
+        return Environment.get_variable ("WAYLAND_DISPLAY") != null ||
+               Environment.get_variable ("XDG_SESSION_TYPE") == "wayland";
+    }
+
+    private uint presenter_fullscreen_key () {
+        switch (Core.instance ().config.get_presenter_fullscreen_key ()) {
+        case "f11": return Gdk.Key.F11;
+        case "f5":
+        default: return Gdk.Key.F5;
+        }
+    }
+
     public static MousepadHandler instance () {
         var ms = new MousepadHandler ();
-        ms._display = Gdk.X11.get_default_xdisplay ();
-        if (ms._display == null) {
+        if (!is_wayland_session ())
+            ms._display = Gdk.X11.get_default_xdisplay ();
+        if (ms._display == null && !is_wayland_session ()) {
             warning ("failed to obtain display");
         }
         return ms;
@@ -104,7 +118,10 @@ class MousepadHandler : Object, PacketHandlerInterface {
         if (alt)   mask |= Gdk.ModifierType.MOD1_MASK;  // Alt key
         if (meta)  mask |= Gdk.ModifierType.META_MASK;  // Super key
 
-        warning("ctrl %s alt %s shift %s meta %s", ctrl.to_string(), alt.to_string(), shift.to_string(), meta.to_string());
+        if (is_wayland_session ()) {
+            handle_wayland_packet (pkt);
+            return;
+        }
 
 
         if (_display == null) {
@@ -151,8 +168,10 @@ class MousepadHandler : Object, PacketHandlerInterface {
             key_received (dev, key, 0, alt, ctrl, shift, meta);
             unichar c;
             for (int i = 0; key.get_next_char (ref i, out c);) {
-                        uint keysym = Gdk.unicode_to_keyval(c);
-                        send_key (keysym, mask);
+                        if (c < 0x80)
+                            send_key (Gdk.unicode_to_keyval (c), mask);
+                        else
+                            send_unicode_character (c);
             }
             // Send echo back to phone
             send_echo (dev, key, 0, alt, ctrl, shift, meta);
@@ -160,6 +179,8 @@ class MousepadHandler : Object, PacketHandlerInterface {
             var keynum = pkt.body.get_int_member ("specialKey");
             if (keynum < SpecialKeysMap.length) {
                 var keysym = SpecialKeysMap[keynum];
+                if (keynum == 25)
+                    keysym = presenter_fullscreen_key ();
                 if (keysym != 0) {
                     debug ("got special key: %s", keynum.to_string ());
                     key_received (dev, null, (int) keynum, alt, ctrl, shift, meta);
@@ -167,6 +188,49 @@ class MousepadHandler : Object, PacketHandlerInterface {
                     // Send echo back to phone
                     send_echo (dev, null, (int) keynum, alt, ctrl, shift, meta);
                 }
+            }
+        }
+    }
+
+    private bool run_wayland_command (string[] args) {
+        try {
+            var process = new Subprocess.newv (args, SubprocessFlags.NONE);
+            process.wait ();
+            return process.get_exit_status () == 0;
+        } catch (Error e) {
+            debug ("Wayland input command failed: %s", e.message);
+            return false;
+        }
+    }
+
+    private void handle_wayland_packet (Packet pkt) {
+        if (pkt.body.has_member ("dx") && pkt.body.has_member ("dy")) {
+            var ydotool = Environment.find_program_in_path ("ydotool");
+            if (ydotool != null) {
+                string[] args = { ydotool, "mousemove", "-x",
+                                   ((int) pkt.body.get_double_member ("dx")).to_string (),
+                                   "-y", ((int) pkt.body.get_double_member ("dy")).to_string () };
+                run_wayland_command (args);
+            }
+        } else if (pkt.body.has_member ("key")) {
+            var wtype = Environment.find_program_in_path ("wtype");
+            if (wtype != null) {
+                string[] args = { wtype, "--", pkt.body.get_string_member ("key") };
+                run_wayland_command (args);
+            } else {
+                var ydotool = Environment.find_program_in_path ("ydotool");
+                if (ydotool != null) {
+                    string[] args = { ydotool, "type", pkt.body.get_string_member ("key") };
+                    run_wayland_command (args);
+                }
+            }
+        } else if (pkt.body.has_member ("specialKey")) {
+            var keynum = pkt.body.get_int_member ("specialKey");
+            var wtype = Environment.find_program_in_path ("wtype");
+            if (wtype != null && keynum == 25) {
+                string key = Core.instance ().config.get_presenter_fullscreen_key ().up ();
+                string[] args = { wtype, "-k", key };
+                run_wayland_command (args);
             }
         }
     }
@@ -205,6 +269,25 @@ class MousepadHandler : Object, PacketHandlerInterface {
         XTest.fake_key_event(_display, code, true, 0);
         XTest.fake_key_event(_display, code, false, 0);
         send_modifiersevent(mask, false);
+    }
+
+    private void send_key_raw (uint keysym) {
+        var code = _display.keysym_to_keycode (keysym);
+        if (code == 0)
+            return;
+        XTest.fake_key_event (_display, code, true, 0);
+        XTest.fake_key_event (_display, code, false, 0);
+    }
+
+    private void send_unicode_character (unichar character) {
+        string codepoint = "%x".printf ((uint) character);
+        var mask = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK;
+        send_modifiersevent (mask, true);
+        send_key_raw (Gdk.Key.u);
+        send_modifiersevent (mask, false);
+        for (int i = 0; i < codepoint.length; i++)
+            send_key_raw (Gdk.unicode_to_keyval (codepoint.get_char (i)));
+        send_key_raw (Gdk.Key.Return);
     }
 
     /**

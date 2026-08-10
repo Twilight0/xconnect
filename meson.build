@@ -52,6 +52,8 @@ xconnect_src = [
 	'src/xconnect/connectivity-report-proxy.vala',
 	'src/xconnect/lockdevice.vala',
 	'src/xconnect/lockdevice-proxy.vala',
+	'src/xconnect/screenmirror.vala',
+	'src/xconnect/screenmirror-proxy.vala',
 	'src/xconnect/systemvolume.vala',
 	'src/xconnect/systemvolume-proxy.vala',
 	'src/xconnect/presenter.vala',
@@ -110,6 +112,8 @@ xconnectctl_src = [
   'src/xconnectctl/runcommand-iface.vala',
   'src/xconnectctl/screensaver-iface.vala',
   'src/xconnectctl/notification-iface.vala',
+  'src/xconnectctl/lockdevice-iface.vala',
+  'src/xconnectctl/screenmirror-iface.vala',
 ]
 executable('xconnectctl', xconnectctl_src,
            dependencies : [glib_dep, gobject_dep,

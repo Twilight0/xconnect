@@ -33,8 +33,8 @@ Both `xconnectctl` and `xconnect-app` communicate directly with the core Vala da
 | **System Volume Control** | Automatic / D-Bus | Volume slider | `kdeconnect.systemvolume` ✅ |
 | **Lock Device / Screen** | Automatic / D-Bus | **Lock** button | `kdeconnect.lock.request` ✅ |
 | **Telephony Call Mute** | Automatic / D-Bus | **Mute Ringtone** button | `kdeconnect.telephony.request_mute` ✅ |
-| **Screensaver Inhibit** | Automatic / D-Bus | Automatic inhibit | `kdeconnect.screensaver.inhibit` ✅ |
-| **Virtual Monitor** | Automatic / D-Bus | Display settings | `kdeconnect.virtualmonitor.request` ✅ |
+| **Screensaver Inhibit** | Packet parsing / D-Bus signal | Partial; desktop inhibitor backend pending | `kdeconnect.screensaver.inhibit` 🛠️ |
+| **Virtual Monitor** | Not planned | No virtual display/RDP backend | `kdeconnect.virtualmonitor.request` ❌ |
 | **Notification Mirroring** | `xconnectctl notifications <path>` | Notification history panel | `kdeconnect.notification` ✅ |
 | **Notification Actions** | `xconnectctl interact <path> <id> <act>` | Action buttons (`\|` separated) | `kdeconnect.notification.action` ✅ |
 | **Notification Dismissal** | `xconnectctl dismiss <path> <id>` | Notification row `X` button | `kdeconnect.notification` (cancel) ✅ |
@@ -61,8 +61,8 @@ Both `xconnectctl` and `xconnect-app` communicate directly with the core Vala da
 | `kdeconnect.findmyphone.request` | ✅ | findmyphone.vala + findmyphone-proxy.vala |
 | `kdeconnect.lock.request` | ✅ | lockdevice.vala + lockdevice-proxy.vala |
 | `kdeconnect.mousepad.request` | ✅ | mousepad.vala (remote trackpad touch input via libxtst) |
-| `kdeconnect.mousepad.echo` | ❌ | Latency testing echo (Priority 3) |
-| `kdeconnect.mousepad.keyboardstate` | ❌ | Lock state sync (Priority 3) |
+| `kdeconnect.mousepad.echo` | ❌ Not planned | Latency testing echo is out of scope |
+| `kdeconnect.mousepad.keyboardstate` | ❌ Not planned | CapsLock/NumLock synchronization is out of scope |
 | `kdeconnect.mpris` | ✅ | mpris.vala + mpris-proxies.vala |
 | `kdeconnect.mpris.request` | ✅ | mpris.vala + mpris-proxies.vala |
 | `kdeconnect.notification` | ✅ | notification.vala + notification-proxy.vala |
@@ -75,13 +75,13 @@ Both `xconnectctl` and `xconnect-app` communicate directly with the core Vala da
 | `kdeconnect.presenter` | ✅ | presenter.vala + presenter-proxy.vala |
 | `kdeconnect.runcommand` | ✅ | runcommand.vala + runcommand-proxy.vala |
 | `kdeconnect.runcommand.request` | ✅ | runcommand.vala + runcommand-proxy.vala |
-| `kdeconnect.screensaver.inhibit` | ✅ | screensaver-inhibit.vala + screensaver-inhibit-proxy.vala |
+| `kdeconnect.screensaver.inhibit` | 🛠️ Partial | Packet parsing and D-Bus signal only |
 | `kdeconnect.sftp` | ❌ | Pending Roadmap (Priority 1: Top Priority) |
 | `kdeconnect.sftp.request` | ❌ | Pending Roadmap (Priority 1: Top Priority) |
 | `kdeconnect.share.request` | ✅ | share.vala + share-proxy.vala |
 | `kdeconnect.share.request.update` | ❌ | Real-time transfer progress updates |
-| `kdeconnect.shareinputdevices` | ❌ | Share PC physical mouse/keyboard to phone (Priority 3) |
-| `kdeconnect.shareinputdevices.request` | ❌ | Share input device request (Priority 3) |
+| `kdeconnect.shareinputdevices` | ❌ Not planned | Superseded by scrcpy input sharing |
+| `kdeconnect.shareinputdevices.request` | ❌ Not planned | Superseded by scrcpy input sharing |
 | `kdeconnect.sms.request` | ✅ | telephony.vala (send SMS) |
 | `kdeconnect.sms.request_conversation` | ❌ | Pending Roadmap (Priority 2: Medium Priority) |
 | `kdeconnect.sms.request_conversations` | ❌ | Pending Roadmap (Priority 2: Medium Priority) |
@@ -92,7 +92,7 @@ Both `xconnectctl` and `xconnect-app` communicate directly with the core Vala da
 | `kdeconnect.systemvolume.request` | ✅ | systemvolume.vala + systemvolume-proxy.vala |
 | `kdeconnect.telephony` | ✅ | telephony.vala + telephony-proxy.vala |
 | `kdeconnect.telephony.request_mute` | ✅ | telephony.vala: send_mute() mutes call ringtone |
-| `kdeconnect.virtualmonitor.request` | ✅ | virtual-monitor.vala + virtual-monitor-proxy.vala |
+| `kdeconnect.virtualmonitor.request` | ❌ Not planned | No virtual display/RDP backend |
 
 ---
 
@@ -127,5 +127,5 @@ Extend the Messenger Smart Emoji Reaction Fallback into a configurable engine fo
 ### 🥉 Priority 3: Low Priority Features
 * **Contacts Sync (`kdeconnect.contacts.*`):** Fetch phone contact address book metadata and vCards to resolve contact names and avatars.
 * **Digitizer / Stylus Pen Tablet (`kdeconnect.digitizer.*`):** Pressure-sensitive pen & tilt input for digital drawing apps (Krita/GIMP).
-* **Share Input Devices (`kdeconnect.shareinputdevices.*`):** Share PC physical keyboard/mouse input back to the phone.
-* **Mousepad Echo & Keyboard State (`kdeconnect.mousepad.echo` / `keyboardstate`):** Latency testing echo packets and CapsLock/NumLock sync.
+* **Share Input Devices (`kdeconnect.shareinputdevices.*`):** Not planned; scrcpy provides the preferred input-sharing path.
+* **Mousepad Echo & Keyboard State (`kdeconnect.mousepad.echo` / `keyboardstate`):** Not planned; latency testing and CapsLock/NumLock synchronization are out of scope.
