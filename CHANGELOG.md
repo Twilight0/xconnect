@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.1-1] - 2026-08-22
+
+### Fixed
+- Preserve pairing state across reconnects and compute symmetric verification key correctly for protocol v8+ handshakes.
+- Add D-Bus network discovery refresh on network changes to improve device visibility.
+- Fix build failure `ScreenMirrorProxy` type not found by ensuring generated DBus proxies are included in the build.
+- Rename package from `xconnect-app` to `xconnect` (`provides`/`conflicts`/`replaces` `xconnect-app`) and align local PKGBUILD to build from local files.
+
 ## [2.4.0-1] - 2026-08-10
 
 ### Added
