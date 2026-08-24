@@ -52,7 +52,7 @@ public class DeviceManager : GLib.Object {
 
     public bool has_active_connected_device () {
         foreach (var dev in this.devices.values) {
-            if (dev.is_active && dev.is_connected)
+            if (dev.is_active && dev.is_paired)
                 return true;
         }
         return false;
