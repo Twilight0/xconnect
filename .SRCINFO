@@ -1,6 +1,6 @@
 pkgbase = xconnect
 	pkgdesc = KDE Connect protocol implementation in Vala/C with GTK3/XApp GUI
-	pkgver = 2.4.0
+	pkgver = 2.4.2
 	pkgrel = 1
 	url = https://github.com/Twilight0/xconnect
 	arch = x86_64
@@ -26,5 +26,7 @@ pkgbase = xconnect
 	optdepends = ydotool: Wayland pointer and fallback input injection (untested; requires ydotoold and uinput access)
 	provides = xconnectctl
 	provides = xconnect-app
+	conflicts = xconnect-app
+	replaces = xconnect-app
 
 pkgname = xconnect

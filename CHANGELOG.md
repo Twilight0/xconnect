@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.2-1] - 2026-08-24
+
+### Fixed
+- Add missing Vala source files (`ScreenMirrorProxy`, `ScreenMirror`, `ClipboardProxy`, `RunCommandProxy`, `ScreensaverInhibitProxy`, and `xconnectctl` D-Bus interfaces) to `meson.build`.
+- Fix `has_active_connected_device()` in `devicemanager.vala` referencing non-existent `is_connected` property.
+- Update GUI application version string to 2.4.2.
+
 ## [2.4.1-1] - 2026-08-22
 
 ### Fixed

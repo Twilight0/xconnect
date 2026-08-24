@@ -1,4 +1,4 @@
-project('xconnect', 'vala', 'c')
+project('xconnect', 'vala', 'c', version: '2.4.2')
 
 # dependencies
 glib_dep = dependency('glib-2.0')
